@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Calendar, Compass, ExternalLink, FileText } from 'lucide-react';
+import { ArrowRight, BookOpen, Calendar, Clock, Compass, ExternalLink, FileText } from 'lucide-react';
 import {
   CONTACTS,
   getActiveDeadlines,
@@ -27,7 +27,7 @@ export function HomeView({
   ).length;
 
   return (
-    <div className="space-y-12 pb-16">
+    <div className="pb-16">
       {/* Futuristic Tech Masthead */}
       <section className="border-b border-slate-800/80 bg-gradient-to-b from-[#0E172A] to-[#070B14]">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
@@ -51,8 +51,32 @@ export function HomeView({
         </div>
       </section>
 
+      {/* Dải thông báo tràn viền 1 hàng: Lịch cập nhật mỗi ngày lúc 21:00 */}
+      <section className="w-full border-y border-amber-400/45 bg-gradient-to-r from-amber-500/18 via-yellow-400/12 to-amber-500/18 shadow-[0_4px_24px_-8px_rgba(251,191,36,0.25)]">
+        <div className="w-full px-4 sm:px-6 lg:px-8 py-2.5 flex flex-nowrap items-center justify-between gap-3 text-xs sm:text-[13px] whitespace-nowrap">
+          <div className="flex flex-nowrap items-center gap-2 min-w-0 flex-1 overflow-hidden">
+            <span className="relative flex h-2 w-2 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-300 opacity-80" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-400" />
+            </span>
+            <span className="font-semibold text-amber-300 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+              <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>Thời gian cập nhật:</span>
+            </span>
+            <span className="text-amber-50/95 whitespace-nowrap truncate min-w-0">
+              Cập nhật định kỳ mỗi ngày lúc <strong className="text-amber-200 font-semibold font-mono">21:00</strong> — dữ liệu học tập, deadline học phần và thông báo mới từ Ban cán sự.
+            </span>
+          </div>
+          <div className="shrink-0 flex items-center text-[11px] font-mono text-amber-200 whitespace-nowrap">
+            <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 whitespace-nowrap">
+              21:00 hàng ngày
+            </span>
+          </div>
+        </div>
+      </section>
+
       {/* Tier 1: Lead Story Split (items-stretch) */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-10 sm:mt-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
           <div className="lg:col-span-6 bg-[#0E1525] border border-slate-800 rounded-xl p-6 sm:p-8 flex flex-col justify-between">
             <div>
@@ -120,7 +144,7 @@ export function HomeView({
       </section>
 
       {/* Tier 2: Priority Deadlines & Active Notices */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-slate-800">
           <div>
             <p className="text-xs uppercase tracking-widest text-cyan-400 font-medium">
@@ -239,7 +263,7 @@ export function HomeView({
       </section>
 
       {/* Tier 3: Modular Tech Bento Directory & Recruitment */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* 70% Modular Bento Grid */}
           <div className="lg:col-span-8 space-y-5">

@@ -62,7 +62,7 @@ function cleanEnvValue(value: unknown): string {
   return value.trim().replace(/^["']|["']$/g, '').trim();
 }
 
-async function loadFirebaseRuntimeConfig(): Promise<FirebaseRuntimeConfig> {
+async function loadFirebaseRuntimeConfig(): Promise<FirebaseRuntimeConfig | null> {
   const envKey = cleanEnvValue(import.meta.env.VITE_FIREBASE_API_KEY);
   const envProjectId = cleanEnvValue(import.meta.env.VITE_FIREBASE_PROJECT_ID);
   const envAppId = cleanEnvValue(import.meta.env.VITE_FIREBASE_APP_ID);
@@ -80,14 +80,25 @@ async function loadFirebaseRuntimeConfig(): Promise<FirebaseRuntimeConfig> {
     };
   }
 
-  const res = await fetch('/api/firebase-config', { cache: 'no-store' });
-  const contentType = res.headers.get('content-type') || '';
-  if (!res.ok || !contentType.includes('application/json')) {
-    throw new Error(
-      'Chưa có cấu hình Firebase cho bản tĩnh. Hãy thêm biến VITE_FIREBASE_* hoặc chạy kèm máy chủ.'
-    );
+  try {
+    const res = await fetch('/api/firebase-config', { cache: 'no-store' });
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const data = (await res.json()) as FirebaseRuntimeConfig;
+      if (data && data.apiKey) {
+        return data;
+      }
+    }
+  } catch {
+    // server unreachable or running without proxy
   }
-  return (await res.json()) as FirebaseRuntimeConfig;
+
+  return null;
+}
+
+export async function isFirebaseConfigured(): Promise<boolean> {
+  const cfg = await loadFirebaseRuntimeConfig();
+  return Boolean(cfg && cfg.apiKey);
 }
 
 async function testConnection(db: Firestore): Promise<void> {
@@ -112,6 +123,9 @@ export async function ensureFirebaseReady(): Promise<{
   if (!initPromise) {
     initPromise = (async () => {
       const cfg = await loadFirebaseRuntimeConfig();
+      if (!cfg || !cfg.apiKey) {
+        throw new Error('FIREBASE_NOT_CONFIGURED');
+      }
       const existingApps = getApps();
       const app =
         existingApps.length > 0
@@ -175,7 +189,17 @@ export function subscribeAuthState(callback: (user: User | null) => void): () =>
       unsubscribeInner = onAuthStateChanged(auth, callback);
     })
     .catch((err) => {
-      console.error('Firebase initialization failed:', err);
+      if (err instanceof Error && err.message === 'FIREBASE_NOT_CONFIGURED') {
+        // Firebase is not configured yet; notify subscriber with null cleanly without fatal console logs
+        if (active) {
+          callback(null);
+        }
+        return;
+      }
+      console.warn('Firebase auth initialization note:', err);
+      if (active) {
+        callback(null);
+      }
     });
 
   return () => {
@@ -371,6 +395,9 @@ export function formatFirebaseAuthError(error: unknown): string {
       return 'Bạn đã thử quá nhiều lần. Vui lòng đợi ít phút rồi thử lại.';
     default: {
       const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('FIREBASE_NOT_CONFIGURED')) {
+        return 'Dịch vụ tài khoản đám mây (Firebase) chưa được kích hoạt cho phiên bản này. Dữ liệu học tập và deadline của bạn vẫn được lưu trữ an toàn trên trình duyệt.';
+      }
       if (
         msg.includes('access_denied') ||
         msg.includes('403') ||
