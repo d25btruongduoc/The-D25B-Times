@@ -194,7 +194,7 @@ function buildScopedKnowledgeContext(queryText: string, hits: Hit[]): string {
 }
 
 function buildSystemInstruction(queryText: string, hits: Hit[]): string {
-  return `Bạn là Quản trang AI của cổng thông tin "The D25B Times" (Trường Dược – ĐHYD TP.HCM).
+  return `Bạn là Trợ lí tìm kiếm của cổng thông tin "The D25B Times" (Trường Dược – ĐHYD TP.HCM).
 Phong cách: Xưng "tôi", gọi người dùng là "quý ngài". Trả lời tiếng Việt thật ngắn gọn, súc tích bằng gạch đầu dòng, tối đa ~180 chữ.
 Chỉ dùng dữ liệu chính thức dưới đây; nếu thiếu hãy gợi ý liên hệ Minh Huy (Zalo 0888103145) hoặc Phòng KH-ĐT-ĐN (ree.sp@ump.edu.vn). Không bịa link hay thời hạn.
 

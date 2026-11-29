@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Calendar, Clock, Compass, ExternalLink, FileText } from 'lucide-react';
+import { ArrowRight, Clock, ExternalLink } from 'lucide-react';
 import {
   CONTACTS,
   getActiveDeadlines,
@@ -7,7 +7,6 @@ import {
   IMAGES,
   NavSection,
 } from '../data/d25bData';
-import { useAppUpdates } from '../services/githubUpdatesService';
 import { EditorialImage } from './EditorialImage';
 
 interface HomeViewProps {
@@ -21,7 +20,6 @@ export function HomeView({
 }: HomeViewProps) {
   const now = new Date();
   const activeDeadlines = getActiveDeadlines(now);
-  const activeUpdates = useAppUpdates(now);
   const activeDoneCount = activeDeadlines.filter((d) =>
     completedDeadlines.includes(d.id)
   ).length;
@@ -143,12 +141,12 @@ export function HomeView({
         </div>
       </section>
 
-      {/* Tier 2: Priority Deadlines & Active Notices */}
+      {/* Tier 2: Priority Deadlines (Only in-progress deadline tasks) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-slate-800">
           <div>
             <p className="text-xs uppercase tracking-widest text-cyan-400 font-medium">
-              Nhiệm vụ hệ thống &amp; Thông báo
+              Công việc đang trong tiến độ
             </p>
             <h2 className="mt-1 font-heading text-2xl sm:text-3xl font-bold text-slate-50">
               Các mốc thời gian cần lưu ý
@@ -160,224 +158,91 @@ export function HomeView({
             className="inline-flex items-center gap-1.5 text-sm font-medium text-cyan-400 hover:text-cyan-300 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>
-              Mở lịch thời gian thực ({activeDoneCount}/{activeDeadlines.length} mốc · {activeUpdates.length} cập nhật mới)
+              Mở lịch thời gian thực ({activeDoneCount}/{activeDeadlines.length} mốc)
             </span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-6">
-          {activeDeadlines.slice(0, 1).map((dl) => {
-            const isDone = completedDeadlines.includes(dl.id);
-            const daysLeft = getCalendarDaysRemaining(dl.expiresAt, now);
-            return (
-              <article
-                key={dl.id}
-                className="bg-[#0E1525] border border-slate-800 hover:border-cyan-500/40 rounded-xl p-6 flex flex-col justify-between transition-colors"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
-                    <span className="font-medium text-cyan-400">{dl.category}</span>
-                    <span className="font-mono tabular-nums text-amber-300">
-                      {isDone ? 'Đã hoàn thành' : daysLeft <= 0 ? 'Hôm nay' : `Còn ${daysLeft} ngày`}
-                    </span>
-                  </div>
-                  <h3 className="mt-2.5 font-heading text-lg font-bold text-slate-50 leading-snug">
-                    {dl.title}
-                  </h3>
-                  <p className="mt-2 text-xs font-mono tabular-nums text-amber-300 font-medium">
-                    Mốc: {dl.dueLabel}
-                  </p>
-                  <p className="mt-2.5 text-sm text-slate-300 leading-relaxed">{dl.summary}</p>
-                </div>
-
-                <div className="mt-5 pt-4 border-t border-slate-800/80 flex items-center justify-between">
-                  <span className="text-xs text-slate-400 truncate max-w-[60%]">{dl.audience}</span>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('deadline')}
-                    className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Xem chi tiết →
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-
-          {activeUpdates.slice(0, Math.max(2, 3 - activeDeadlines.slice(0, 1).length)).map((upd) => (
-            <article
-              key={upd.id}
-              className="bg-[#0E1525] border border-slate-800 hover:border-cyan-500/40 rounded-xl p-6 flex flex-col justify-between transition-colors"
+        {activeDeadlines.length === 0 ? (
+          <div className="mt-6 bg-[#0E1525] border border-slate-800 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <p className="text-sm text-slate-300">
+              Hiện tại không có công việc nào đang trong tiến độ deadline. Bạn có thể xem lại toàn bộ lịch trình và các mốc đã lưu trong mục Thời hạn.
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate('deadline')}
+              className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <div>
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                    {upd.category}
-                  </span>
-                  <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-emerald-400/10 text-emerald-300 border border-emerald-400/30">
-                    Mới
-                  </span>
-                </div>
-                <h3 className="mt-2.5 font-heading text-lg font-bold text-slate-50 leading-snug">
-                  {upd.title}
-                </h3>
-                <p className="mt-1 text-xs font-mono text-slate-400">
-                  {new Date(upd.updatedAt).toLocaleDateString('vi-VN')}
-                </p>
-                <p className="mt-2.5 text-sm text-slate-300 leading-relaxed">{upd.summary}</p>
-              </div>
+              Xem lịch thời hạn →
+            </button>
+          </div>
+        ) : (
+          <div
+            className={`mt-6 grid grid-cols-1 gap-6 ${
+              activeDeadlines.length === 1
+                ? ''
+                : activeDeadlines.length === 2
+                  ? 'md:grid-cols-2'
+                  : 'md:grid-cols-3'
+            }`}
+          >
+            {activeDeadlines.slice(0, 3).map((dl) => {
+              const isDone = completedDeadlines.includes(dl.id);
+              const daysLeft = getCalendarDaysRemaining(dl.expiresAt, now);
+              return (
+                <article
+                  key={dl.id}
+                  className="bg-[#0E1525] border border-slate-800 hover:border-cyan-500/40 rounded-xl p-6 flex flex-col justify-between transition-colors"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+                      <span className="font-medium text-cyan-400">{dl.category}</span>
+                      <span className="font-mono tabular-nums text-amber-300">
+                        {isDone ? 'Đã hoàn thành' : daysLeft <= 0 ? 'Hôm nay' : `Còn ${daysLeft} ngày`}
+                      </span>
+                    </div>
+                    <h3 className="mt-2.5 font-heading text-lg font-bold text-slate-50 leading-snug">
+                      {dl.title}
+                    </h3>
+                    <p className="mt-2 text-xs font-mono tabular-nums text-amber-300 font-medium">
+                      Mốc: {dl.dueLabel}
+                    </p>
+                    <p className="mt-2.5 text-sm text-slate-300 leading-relaxed">{dl.summary}</p>
+                  </div>
 
-              <div className="mt-5 pt-4 border-t border-slate-800/80 flex items-center justify-between">
-                <span className="text-xs text-slate-400">Bản tin học tập</span>
-                {upd.externalUrl ? (
-                  <a
-                    href={upd.externalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-400 hover:text-cyan-300 whitespace-nowrap shrink-0"
-                  >
-                    <span>Xem chi tiết</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      upd.target
-                        ? onNavigate(upd.target.section, {
-                            handbookTab: upd.target.handbookTab,
-                            courseId: upd.target.courseId,
-                          })
-                        : onNavigate('deadline')
-                    }
-                    className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    {upd.target?.label ? `${upd.target.label} →` : 'Xem chi tiết →'}
-                  </button>
-                )}
-              </div>
-            </article>
-          ))}
-        </div>
+                  <div className="mt-5 pt-4 border-t border-slate-800/80 flex items-center justify-between">
+                    <span className="text-xs text-slate-400 truncate max-w-[60%]">{dl.audience}</span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('deadline')}
+                      className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Xem chi tiết →
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
-      {/* Tier 3: Modular Tech Bento Directory & Recruitment */}
+      {/* Tier 3: Recruitment & Contact */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* 70% Modular Bento Grid */}
-          <div className="lg:col-span-8 space-y-5">
-            <div className="pb-4 border-b border-slate-800">
-              <p className="text-xs uppercase tracking-widest text-cyan-400 font-medium">
-                Kiến trúc chuyên mục
-              </p>
-              <h2 className="mt-1 font-heading text-2xl font-bold text-slate-50">
-                4 phân khu chính của The D25B Times
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-[#0E1525] border border-slate-800 hover:border-cyan-500/40 rounded-xl p-6 flex flex-col justify-between transition-colors">
-                <div>
-                  <BookOpen className="w-5 h-5 text-cyan-400" />
-                  <h3 className="mt-3 text-base font-bold text-slate-50">
-                    01. Kho Học phần &amp; Thực tập
-                  </h3>
-                  <p className="mt-1.5 text-sm text-slate-300 leading-relaxed">
-                    Đề cương, thư mục Drive bài giảng Năm 1–5, Giải phẫu, Hóa hữu cơ, Hóa phân tích và trình tạo tên file báo cáo.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('study')}
-                  className="mt-5 text-left text-sm font-medium text-cyan-400 hover:text-cyan-300 whitespace-nowrap cursor-pointer"
-                >
-                  Vào Học tập →
-                </button>
-              </div>
-
-              <div className="bg-[#0E1525] border border-slate-800 hover:border-cyan-500/40 rounded-xl p-6 flex flex-col justify-between transition-colors">
-                <div>
-                  <Calendar className="w-5 h-5 text-cyan-400" />
-                  <h3 className="mt-3 text-base font-bold text-slate-50">
-                    02. Lịch Deadline &amp; ĐKHP
-                  </h3>
-                  <p className="mt-1.5 text-sm text-slate-300 leading-relaxed">
-                    Khung giờ ĐKHP từng khóa (D22–D25), lịch học GDQPAN, hạn khai báo ngoại trú và checklist cá nhân.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('deadline')}
-                  className="mt-5 text-left text-sm font-medium text-cyan-400 hover:text-cyan-300 whitespace-nowrap cursor-pointer"
-                >
-                  Xem Deadline →
-                </button>
-              </div>
-
-              <div className="bg-[#0E1525] border border-slate-800 hover:border-cyan-500/40 rounded-xl p-6 flex flex-col justify-between transition-colors">
-                <div>
-                  <Compass className="w-5 h-5 text-cyan-400" />
-                  <h3 className="mt-3 text-base font-bold text-slate-50">
-                    03. Cẩm nang UMPSP &amp; BHYT
-                  </h3>
-                  <p className="mt-1.5 text-sm text-slate-300 leading-relaxed">
-                    Mẹo gửi xe 41–43 Đinh Tiên Hoàng, áo Blouse, đơn phúc khảo 7 ngày, tạo cú pháp chuyển khoản BHYT và săn ĐRL.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('handbook')}
-                  className="mt-5 text-left text-sm font-medium text-cyan-400 hover:text-cyan-300 whitespace-nowrap cursor-pointer"
-                >
-                  Mở Cẩm nang →
-                </button>
-              </div>
-
-              <div className="bg-[#0E1525] border border-slate-800 hover:border-cyan-500/40 rounded-xl p-6 flex flex-col justify-between transition-colors">
-                <div>
-                  <FileText className="w-5 h-5 text-cyan-400" />
-                  <h3 className="mt-3 text-base font-bold text-slate-50">
-                    04. Thư viện &amp; Góc chia sẻ
-                  </h3>
-                  <p className="mt-1.5 text-sm text-slate-300 leading-relaxed">
-                    Đầu sách uy tín (Medical Statistics, English in Pharmacy) và mô phỏng LabXChange, BioDigital 3D, Alila Media.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('library')}
-                  className="mt-5 text-left text-sm font-medium text-cyan-400 hover:text-cyan-300 whitespace-nowrap cursor-pointer"
-                >
-                  Vào Thư viện →
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* 30% Side Margin Note: Recruitment & Contact */}
-          <aside className="lg:col-span-4">
-            <div className="bg-[#111A2E] border border-slate-800 rounded-xl p-6">
+        <aside className="bg-[#111A2E] border border-slate-800 rounded-xl p-6 sm:p-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+            <div className="lg:col-span-7">
               <p className="text-xs uppercase tracking-widest text-cyan-400 font-semibold">
                 Góc Tuyển dụng lớp mình
               </p>
-              <h3 className="mt-2 font-heading text-xl font-bold text-slate-50">
+              <h3 className="mt-2 font-heading text-xl sm:text-2xl font-bold text-slate-50">
                 Chung tay xây dựng The D25B Times
               </h3>
-              <p className="mt-3 text-sm text-slate-300 leading-relaxed">
+              <p className="mt-3 text-sm sm:text-base text-slate-300 leading-relaxed">
                 &ldquo;Về sơ bộ thì tui đã làm sườn cho site này nhưng vẫn rất cần sự hỗ trợ từ anh em trong lớp có khả năng design, tổng hợp tài liệu hoặc cập nhật thông tin học bổng, tài chính để trang web của lớp ngày càng xịn hơn!&rdquo;
               </p>
-              <div className="mt-4 pt-4 border-t border-slate-800 space-y-3 text-xs text-slate-300">
-                <p className="font-semibold text-slate-200">Video giới thiệu &amp; hướng dẫn:</p>
-                <div className="relative w-full aspect-video rounded-lg overflow-hidden bg-slate-950 border border-slate-800 shadow-md">
-                  <iframe
-                    src="https://www.youtube.com/embed/Y6c1mGd-9tw"
-                    title="The D25B Times Video"
-                    className="w-full h-full"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                    allowFullScreen
-                  />
-                </div>
+              <div className="mt-5 pt-4 border-t border-slate-800 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-slate-300">
                 <p>
                   Zalo Lớp trưởng:{' '}
                   <span className="font-mono font-semibold text-slate-50">
@@ -393,7 +258,7 @@ export function HomeView({
                     {CONTACTS.libraryEmail}
                   </a>
                 </p>
-                <div className="pt-2 flex items-center gap-4">
+                <div className="flex items-center gap-4">
                   <a
                     href={CONTACTS.classPresident.facebook}
                     target="_blank"
@@ -415,8 +280,21 @@ export function HomeView({
                 </div>
               </div>
             </div>
-          </aside>
-        </div>
+
+            <div className="lg:col-span-5 space-y-2.5 text-xs text-slate-300">
+              <p className="font-semibold text-slate-200">Video giới thiệu &amp; hướng dẫn:</p>
+              <div className="relative w-full aspect-video rounded-lg overflow-hidden bg-slate-950 border border-slate-800 shadow-md">
+                <iframe
+                  src="https://www.youtube.com/embed/Y6c1mGd-9tw"
+                  title="The D25B Times Video"
+                  className="w-full h-full"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                />
+              </div>
+            </div>
+          </div>
+        </aside>
       </section>
     </div>
   );

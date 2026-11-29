@@ -40,7 +40,6 @@ interface AiChatWidgetProps {
 const STARTER_PROMPTS = [
   'Quy trình phúc khảo điểm thi & chỗ nộp đơn?',
   'Cú pháp chuyển khoản BHYT 9 tháng và số TK?',
-  'So sánh quy định nộp bài HPT1 và PTN 2?',
   'Lịch học HK2 lớp D25B & gửi xe UMPSP?',
 ];
 
@@ -198,7 +197,7 @@ export function AiChatWidget({ onNavigate }: AiChatWidgetProps) {
 
       if (!res.ok || !data.reply) {
         throw new Error(
-          data.error || 'Không thể kết nối Quản trang AI lúc này. Vui lòng thử lại.'
+          data.error || 'Không thể kết nối Trợ lí tìm kiếm lúc này. Vui lòng thử lại.'
         );
       }
 
@@ -236,7 +235,7 @@ export function AiChatWidget({ onNavigate }: AiChatWidgetProps) {
     <div className="fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-50 flex flex-col items-end">
       {isOpen && (
         <section
-          aria-label="Quản trang AI của The D25B Times"
+          aria-label="Trợ lí tìm kiếm của The D25B Times"
           className="mb-3 w-[calc(100vw-2rem)] sm:w-[410px] h-[520px] max-h-[75vh] bg-[#0B1120] border border-slate-700/80 rounded-xl shadow-2xl flex flex-col overflow-hidden"
         >
           {/* Chat Header */}
@@ -247,7 +246,7 @@ export function AiChatWidget({ onNavigate }: AiChatWidgetProps) {
               </div>
               <div className="min-w-0">
                 <h2 className="font-heading text-sm font-bold leading-tight truncate text-slate-50">
-                  Quản trang AI · The D25B Times
+                  Trợ lí tìm kiếm · The D25B Times
                 </h2>
                 <p className="text-[11px] text-slate-400 truncate">
                   {quota
@@ -292,7 +291,7 @@ export function AiChatWidget({ onNavigate }: AiChatWidgetProps) {
               <div className="space-y-4">
                 <div className="bg-[#0E1525] border border-slate-800 rounded-lg p-3.5 text-xs sm:text-sm text-slate-200 leading-relaxed">
                   <p>
-                    Kính chào quý ngài! Tôi là <strong className="text-cyan-300">Quản trang AI của The D25B Times</strong>.
+                    Kính chào quý ngài! Tôi là <strong className="text-cyan-300">Trợ lí tìm kiếm của The D25B Times</strong>.
                   </p>
                 </div>
 
@@ -399,7 +398,7 @@ export function AiChatWidget({ onNavigate }: AiChatWidgetProps) {
             {isLoading && (
               <div className="flex items-start">
                 <div className="bg-[#0E1525] border border-slate-800 rounded-lg px-3.5 py-2.5 text-xs text-cyan-300">
-                  Đang phân tích bằng Quản trang AI...
+                  Đang phân tích bằng Trợ lí tìm kiếm...
                 </div>
               </div>
             )}
@@ -439,7 +438,7 @@ export function AiChatWidget({ onNavigate }: AiChatWidgetProps) {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Tìm thông tin hoặc hỏi AI tư duy..."
-              aria-label="Nhập câu hỏi cho Quản trang AI"
+              aria-label="Nhập câu hỏi cho Trợ lí tìm kiếm"
               className="flex-1 px-3 py-2 text-xs sm:text-sm bg-[#070B14] border border-slate-700 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
             />
             <button
@@ -459,18 +458,18 @@ export function AiChatWidget({ onNavigate }: AiChatWidgetProps) {
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
-        aria-label={isOpen ? 'Thu gọn Quản trang AI' : 'Mở Quản trang AI D25B'}
+        aria-label={isOpen ? 'Thu gọn Trợ lí tìm kiếm' : 'Mở Trợ lí tìm kiếm'}
         className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-sm font-semibold shadow-lg transition-transform hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070B14] focus-visible:ring-cyan-400"
       >
         {isOpen ? (
           <>
             <X className="w-4 h-4 shrink-0" />
-            <span>Đóng Quản trang AI</span>
+            <span>Đóng Trợ lí tìm kiếm</span>
           </>
         ) : (
           <>
             <MessageCircle className="w-4 h-4 shrink-0" />
-            <span>Quản trang AI D25B</span>
+            <span>Trợ lí tìm kiếm</span>
           </>
         )}
       </button>

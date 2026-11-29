@@ -17,7 +17,7 @@ export function getPreviewInfo(
     const path = parsed.pathname;
 
     if (host === 'drive.google.com') {
-      const fileMatch = path.match(/^\/file\/d\/([a-zA-Z0-9_-]+)/);
+      const fileMatch = path.match(/^\/file\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/);
       if (fileMatch) {
         return {
           embedUrl: `https://drive.google.com/file/d/${fileMatch[1]}/preview`,
@@ -35,7 +35,7 @@ export function getPreviewInfo(
           kindLabel: 'Thư mục Drive',
         };
       }
-      if (path === '/open') {
+      if (path === '/open' || path === '/uc') {
         const id = parsed.searchParams.get('id');
         if (id && /^[a-zA-Z0-9_-]+$/.test(id)) {
           return {
@@ -60,7 +60,7 @@ export function getPreviewInfo(
           };
         }
       }
-      const docMatch = path.match(/^\/document\/d\/([a-zA-Z0-9_-]+)/);
+      const docMatch = path.match(/^\/document\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/);
       if (docMatch) {
         return {
           embedUrl: `https://docs.google.com/document/d/${docMatch[1]}/preview`,
@@ -69,7 +69,7 @@ export function getPreviewInfo(
           kindLabel: 'Google Docs',
         };
       }
-      const sheetMatch = path.match(/^\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+      const sheetMatch = path.match(/^\/spreadsheets\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/);
       if (sheetMatch) {
         return {
           embedUrl: `https://docs.google.com/spreadsheets/d/${sheetMatch[1]}/htmlembed`,
@@ -78,13 +78,22 @@ export function getPreviewInfo(
           kindLabel: 'Google Sheets',
         };
       }
-      const slideMatch = path.match(/^\/presentation\/d\/([a-zA-Z0-9_-]+)/);
+      const slideMatch = path.match(/^\/presentation\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/);
       if (slideMatch) {
         return {
           embedUrl: `https://docs.google.com/presentation/d/${slideMatch[1]}/embed`,
           isFolder: false,
           isVideo: false,
           kindLabel: 'Google Slides',
+        };
+      }
+      const formMatch = path.match(/^\/forms\/(?:u\/\d+\/)?d\/(e\/[a-zA-Z0-9_-]+|[a-zA-Z0-9_-]+)/);
+      if (formMatch) {
+        return {
+          embedUrl: `https://docs.google.com/forms/d/${formMatch[1]}/viewform?embedded=true`,
+          isFolder: false,
+          isVideo: false,
+          kindLabel: 'Google Forms',
         };
       }
     }
