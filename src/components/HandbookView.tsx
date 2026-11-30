@@ -17,8 +17,11 @@ import {
   FolderOpen,
   HeartPulse,
   MapPin,
+  Search,
   ShieldCheck,
   Smartphone,
+  UserCheck,
+  X,
 } from 'lucide-react';
 import {
   CONTACTS,
@@ -32,6 +35,13 @@ import {
   PHARMACY_HEALTH_CHECKUP_SCHEDULE,
   SCHOOL_NOTICES,
 } from '../data/d25bData';
+import {
+  getClassCheckupScheduleSummary,
+  HEALTH_RECORD_CLASS_OPTIONS,
+  PHARMACY_HEALTH_RECORDS,
+  PHARMACY_HEALTH_RECORDS_PDF,
+  searchPharmacyHealthRecords,
+} from '../data/pharmacyHealthRecords';
 import { HoverPreviewCard } from './HoverMiniPreview';
 import { DrlScoringGuideSection } from './DrlScoringGuideSection';
 import { DrlActivityListSection } from './DrlActivityListSection';
@@ -86,6 +96,8 @@ export function HandbookView({ initialTab }: HandbookViewProps) {
     'ALL' | 'D25' | 'D26' | 'D24' | 'D23' | 'D22' | 'HD_CNDP'
   >('ALL');
   const [kskToInput, setKskToInput] = useState('');
+  const [kskRecordQuery, setKskRecordQuery] = useState('');
+  const [kskRecordClassFilter, setKskRecordClassFilter] = useState('ALL');
   const [drlSubTab, setDrlSubTab] = useState<'drl' | 'sv5t'>('drl');
   const [selectedDrlFile, setSelectedDrlFile] = useState<
     'notice' | 'activities' | 'guide' | 'template' | 'links'
@@ -667,6 +679,210 @@ export function HandbookView({ initialTab }: HandbookViewProps) {
                 );
               })()}
 
+              {/* Personal Health Checkup Record Lookup (Search-only, never dumps all 2,902 rows) */}
+              {(() => {
+                const { matches, totalMatches } = searchPharmacyHealthRecords(
+                  kskRecordQuery,
+                  kskRecordClassFilter,
+                  12
+                );
+                const hasQuery = kskRecordQuery.trim().length >= 2;
+
+                return (
+                  <section className="bg-[#0E1525] border border-emerald-500/35 rounded-xl p-4 sm:p-5 space-y-4 shadow-lg">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <UserCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                          <span className="text-[11px] uppercase tracking-widest text-emerald-400 font-semibold">
+                            Tra cứu Số hồ sơ Khám sức khỏe cá nhân
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-300 bg-[#0B1120] border border-slate-700 px-2 py-0.5 rounded">
+                            {PHARMACY_HEALTH_RECORDS.length.toLocaleString('vi-VN')} SV Trường Dược
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-400">
+                          Nhập <strong className="text-slate-200">Họ và tên</strong> (có dấu hoặc không dấu) hoặc <strong className="text-slate-200">MSSV</strong> để xem riêng thông tin và Số hồ sơ ghi trên Phiếu khám sức khỏe toàn dân.
+                        </p>
+                      </div>
+
+                      <a
+                        href={PHARMACY_HEALTH_RECORDS_PDF}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-300 bg-[#0B1120] hover:bg-[#131C31] border border-emerald-500/35 rounded-md transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <FileText className="w-3.5 h-3.5 shrink-0" />
+                        <span>PDF Danh sách số hồ sơ</span>
+                        <Download className="w-3 h-3 shrink-0" />
+                      </a>
+                    </div>
+
+                    {/* Search Bar + Class Filter */}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                      <div className="sm:col-span-9 relative flex items-center bg-[#0B1120] border border-slate-700 focus-within:border-emerald-400 rounded-lg transition-colors">
+                        <Search className="w-4 h-4 text-slate-400 ml-3 shrink-0" />
+                        <input
+                          type="text"
+                          value={kskRecordQuery}
+                          onChange={(e) => setKskRecordQuery(e.target.value)}
+                          placeholder="Nhập MSSV (vd: 511256001) hoặc Họ và tên (vd: Nguyen Van A)..."
+                          className="w-full bg-transparent px-3 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                        />
+                        {kskRecordQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setKskRecordQuery('')}
+                            aria-label="Xóa từ khóa tra cứu"
+                            className="mr-2 p-1 text-slate-400 hover:text-slate-100 rounded cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <select
+                          value={kskRecordClassFilter}
+                          onChange={(e) => setKskRecordClassFilter(e.target.value)}
+                          aria-label="Lọc theo mã lớp"
+                          className="w-full h-full bg-[#0B1120] border border-slate-700 focus:border-emerald-400 rounded-lg px-3 py-2.5 text-xs sm:text-sm font-medium text-slate-200 focus:outline-none cursor-pointer"
+                        >
+                          {HEALTH_RECORD_CLASS_OPTIONS.map((cls) => (
+                            <option key={cls} value={cls}>
+                              {cls === 'ALL' ? 'Tất cả lớp (2.902 SV)' : `Lớp ${cls}`}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Privacy-preserving lookup output */}
+                    {!hasQuery ? (
+                      <div className="p-3.5 rounded-lg bg-[#0B1120] border border-slate-800/90 text-xs text-slate-400 flex items-center justify-between gap-3">
+                        <span>
+                          Nhập tối thiểu <strong className="text-slate-200 font-mono">2 ký tự</strong> để tra cứu. Toàn bộ danh sách không hiển thị công khai để dễ tập trung vào thông tin cá nhân của bạn.
+                        </span>
+                      </div>
+                    ) : totalMatches === 0 ? (
+                      <div className="p-4 rounded-lg bg-[#0B1120] border border-amber-500/30 text-xs sm:text-sm text-amber-200">
+                        Không tìm thấy sinh viên nào khớp với{' '}
+                        <strong className="font-mono text-amber-300">"{kskRecordQuery.trim()}"</strong>
+                        {kskRecordClassFilter !== 'ALL' ? ` trong lớp ${kskRecordClassFilter}` : ''}. Hãy thử kiểm tra lại MSSV hoặc chọn{' '}
+                        <button
+                          type="button"
+                          onClick={() => setKskRecordClassFilter('ALL')}
+                          className="underline text-cyan-300 hover:text-cyan-200 cursor-pointer"
+                        >
+                          Tất cả lớp
+                        </button>
+                        .
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="text-emerald-300 font-medium">
+                            Tìm thấy <strong className="font-mono">{totalMatches}</strong> sinh viên khớp
+                          </span>
+                          {totalMatches > matches.length && (
+                            <span className="text-slate-400">
+                              Đang hiển thị {matches.length} kết quả phù hợp nhất — hãy nhập đầy đủ Họ tên hoặc MSSV để thu hẹp.
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {matches.map((student) => {
+                            const hasCode = student.recordCode !== '#N/A';
+                            const isD25 = student.classCode === 'D25';
+                            return (
+                              <div
+                                key={`${student.tt}-${student.mssv}`}
+                                className={`p-4 rounded-xl border space-y-3 ${
+                                  isD25
+                                    ? 'bg-[#0B1120] border-cyan-500/40'
+                                    : 'bg-[#0B1120] border-slate-800'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <h3 className="text-sm sm:text-base font-bold text-slate-50 truncate">
+                                        {student.fullName}
+                                      </h3>
+                                      <span
+                                        className={`px-2 py-0.5 text-[10px] font-mono font-bold rounded border ${
+                                          isD25
+                                            ? 'bg-cyan-400/15 text-cyan-300 border-cyan-400/40'
+                                            : 'bg-slate-800 text-slate-200 border-slate-700'
+                                        }`}
+                                      >
+                                        {student.classCode}
+                                      </span>
+                                    </div>
+                                    <p className="mt-1 text-xs text-slate-400">
+                                      MSSV:{' '}
+                                      <span className="font-mono font-semibold text-slate-200">
+                                        {student.mssv}
+                                      </span>{' '}
+                                      · Giới tính:{' '}
+                                      <span className="text-slate-200">{student.gender}</span> · STT{' '}
+                                      <span className="font-mono text-slate-300">#{student.tt}</span>
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div
+                                  className={`p-3 rounded-lg border space-y-2 ${
+                                    hasCode
+                                      ? 'bg-emerald-500/10 border-emerald-500/35'
+                                      : 'bg-slate-900/90 border-amber-500/35'
+                                  }`}
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                      <p className="text-[10px] uppercase tracking-wider text-slate-400">
+                                        Số hồ sơ khám sức khỏe
+                                      </p>
+                                      {hasCode ? (
+                                        <p className="text-sm sm:text-base font-mono font-bold text-emerald-300">
+                                          {student.recordCode}
+                                        </p>
+                                      ) : (
+                                        <p className="text-xs sm:text-sm font-mono font-semibold text-amber-300">
+                                          #N/A · Không có số hồ sơ
+                                        </p>
+                                      )}
+                                    </div>
+
+                                    {hasCode && (
+                                      <CopyInlineButton text={student.recordCode} label="Chép số HS" />
+                                    )}
+                                  </div>
+
+                                  {!hasCode && (
+                                    <p className="text-xs text-amber-200/95 leading-relaxed pt-1 border-t border-amber-500/20">
+                                      Vì bạn chưa đăng ký khám sức khỏe nên không có số hồ sơ trong đợt này. Bạn có thể không cần tham dự buổi khám sức khỏe này nhé. Hẹn gặp lại bạn ở dịp khác! Thân mến.
+                                    </p>
+                                  )}
+                                </div>
+
+                                {hasCode && (
+                                  <p className="text-[11px] text-slate-300 leading-snug">
+                                    <span className="text-cyan-300 font-semibold">Lịch lớp {student.classCode}:</span>{' '}
+                                    {getClassCheckupScheduleSummary(student.classCode)}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
+
               {/* Notice & Drive + UMC Care Guide Below Timetable */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
                 <div className="lg:col-span-7 bg-[#0E1525] border border-emerald-500/35 rounded-xl p-6 sm:p-8 space-y-6">
@@ -799,6 +1015,17 @@ export function HandbookView({ initialTab }: HandbookViewProps) {
                       >
                         <FileText className="w-4 h-4 shrink-0" />
                         <span>Xem Thông báo 5470/TB-ĐHYD (.pdf)</span>
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                      </a>
+
+                      <a
+                        href={PHARMACY_HEALTH_RECORDS_PDF}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-emerald-300 bg-[#0B1120] hover:bg-[#131C31] border border-emerald-500/35 rounded-lg transition-colors"
+                      >
+                        <FileText className="w-4 h-4 shrink-0" />
+                        <span>Xem Danh sách Số hồ sơ KSK (.pdf)</span>
                         <Download className="w-3.5 h-3.5 shrink-0" />
                       </a>
                     </div>
