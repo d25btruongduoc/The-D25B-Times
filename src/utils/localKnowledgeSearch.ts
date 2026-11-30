@@ -114,6 +114,14 @@ const TOPIC_RULES: {
       '• Thời hạn phúc khảo: Trong vòng **7 ngày** kể từ ngày công bố điểm.\n• Nơi nộp đơn trực tiếp: Phòng KH-ĐT-ĐN (sảnh tầng trệt tòa hành chính, một bên Vườn Dược Liệu, đối diện cửa chính — không cần qua lớp trưởng).\n• Email Phòng KH-ĐT-ĐN: ree.sp@ump.edu.vn\n• Biểu mẫu & chi tiết đã có sẵn trong mục Cẩm nang → Khảo thí.',
   },
   {
+    id: 'kham-suc-khoe',
+    title: 'Lịch Khám sức khỏe Trường Dược (01/12–05/12/2026)',
+    keywords: ['kham suc khoe', 'suc khoe', 'umc care', 'so ho so', '217 hong bang', '5470', 'cong dan so', 'vneid'],
+    target: { section: 'handbook', handbookTab: 'bhyt' },
+    answer:
+      '• **Địa điểm:** Lầu 1 - Khối C (đối diện Đại giảng đường, 217 Hồng Bàng, P. Chợ Lớn).\n• **Hóa dược & CNDP:** Hóa dược 2026 (Chiều 01/12 · 14g00); Hóa dược 2025 (Sáng 02/12 · 9g00); Hóa dược 2024 & CNDP 2026 (Sáng 02/12 · 10g00).\n• **Dược học 2026:** Thứ 5 (03/12) 7g30 (Tổ 1–10), 9g00 (Tổ 11–25), 10g00 (Tổ 26–35), 13g00 (Tổ 36–40).\n• **Dược học 2025 (Khóa D25):** Thứ 5 (03/12) 13g00 (Tổ 1–5), 14g00 (Tổ 6–18), 15g00 (Tổ 19–25) · Thứ 6 (04/12) 7g30 (Tổ 26–34), 9g00 (Tổ 35–40).\n• **Dược học 2024:** Thứ 6 (04/12) 9g00 (Tổ 1–7), 10g00 (Tổ 8–20), 13g00 (Tổ 21–30), 14g00 (Tổ 31–42).\n• **Dược học 2023 & 2022:** D23 chiều 04/12 (Tổ 1–15) & sáng 05/12 (Tổ 16–41); D22 thứ 7 (05/12) 10g00–15g00 (Tổ 1–41).\n• **Lưu ý:** SV >= 18 tuổi (chưa đủ 18t dự kiến khám 12/12/2026). Khai báo **UMC Care** trước 01 ngày & xem kết quả trên Công dân số/VNeID sau 5–7 ngày.',
+  },
+  {
     id: 'bhyt',
     title: 'Hướng dẫn BHYT 9 tháng (473.850đ)',
     keywords: ['bhyt', 'bao hiem y te', '473850', '473.850', 'vssid', 'chuyen khoan'],

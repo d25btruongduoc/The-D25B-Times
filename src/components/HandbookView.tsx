@@ -4,17 +4,21 @@ import {
   Award,
   Bell,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardList,
+  Clock,
   Copy,
   Download,
   ExternalLink,
   FileSpreadsheet,
   FileText,
   FolderOpen,
+  HeartPulse,
   MapPin,
   ShieldCheck,
+  Smartphone,
 } from 'lucide-react';
 import {
   CONTACTS,
@@ -24,6 +28,8 @@ import {
   EXAM_FORMS,
   HandbookTab,
   ORIENTATION_DOCS,
+  PHARMACY_HEALTH_CHECKUP_PDF,
+  PHARMACY_HEALTH_CHECKUP_SCHEDULE,
   SCHOOL_NOTICES,
 } from '../data/d25bData';
 import { HoverPreviewCard } from './HoverMiniPreview';
@@ -38,7 +44,7 @@ interface HandbookViewProps {
 const TABS: { id: HandbookTab; label: string }[] = [
   { id: 'campus', label: 'Tân sinh viên & UMPSP' },
   { id: 'exam', label: 'Khảo thí & Phúc khảo' },
-  { id: 'bhyt', label: 'Bảo hiểm Y tế (BHYT)' },
+  { id: 'bhyt', label: 'Khám sức khoẻ & BHYT' },
   { id: 'drl', label: 'Điểm rèn luyện & SV 5 Tốt' },
   { id: 'admin', label: 'Tổ chức lớp & Văn bản' },
 ];
@@ -75,6 +81,11 @@ export function HandbookView({ initialTab }: HandbookViewProps) {
     'notice-dkhp-hk2',
   ]);
 
+  const [bhytSubTab, setBhytSubTab] = useState<'ksk' | 'bhyt'>('ksk');
+  const [kskCohortFilter, setKskCohortFilter] = useState<
+    'ALL' | 'D25' | 'D26' | 'D24' | 'D23' | 'D22' | 'HD_CNDP'
+  >('ALL');
+  const [kskToInput, setKskToInput] = useState('');
   const [drlSubTab, setDrlSubTab] = useState<'drl' | 'sv5t'>('drl');
   const [selectedDrlFile, setSelectedDrlFile] = useState<
     'notice' | 'activities' | 'guide' | 'template' | 'links'
@@ -318,134 +329,647 @@ export function HandbookView({ initialTab }: HandbookViewProps) {
         </div>
       )}
 
-      {/* TAB 3: BẢO HIỂM Y TẾ */}
+      {/* TAB 3: KHÁM SỨC KHOẺ & BHYT (Tách riêng 2 mục Khám sức khỏe và BHYT) */}
       {activeTab === 'bhyt' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-7 bg-[#0E1525] border border-slate-800 rounded-xl p-6 sm:p-8 space-y-6">
-            <div>
-              <p className="text-xs uppercase tracking-widest text-cyan-400 font-semibold">
-                Thông báo từ CVHT (Thầy Nguyễn Thanh Minh) · Hạn 16:00 ngày 20/03/2026
-              </p>
-              <h2 className="mt-1 font-heading text-2xl sm:text-3xl font-bold text-slate-50">
-                Đăng ký mua BHYT đợt 9 tháng (01/04 – 31/12/2026)
-              </h2>
-              <p className="mt-2 text-sm text-slate-300">
-                Dành cho các bạn chưa đăng ký mua BHYT các đợt trước tại trường hoặc thẻ BHYT sắp hết hạn. Bắt buộc hoàn thành đủ cả 2 bước dưới đây.
-              </p>
-            </div>
-
-            <div className="space-y-4">
-              <div className="p-4 border border-slate-800 bg-[#0B1120] rounded-lg">
-                <p className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-                  Bước 1 · Điền Form đăng ký trực tuyến
-                </p>
-                <p className="mt-1 text-sm text-slate-300">
-                  Điền đầy đủ thông tin cá nhân trên biểu mẫu Microsoft Forms của nhà trường.
-                </p>
-                <a
-                  href="https://forms.office.com/r/KMcXuG6ytD"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-md"
+        <div className="space-y-6">
+          {/* Sub-section Switcher: Clearly separate Khám sức khỏe vs Bảo hiểm Y tế */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#0E1525] p-2 rounded-2xl border border-slate-800">
+            <button
+              type="button"
+              onClick={() => setBhytSubTab('ksk')}
+              className={`flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl text-left transition-all cursor-pointer ${
+                bhytSubTab === 'ksk'
+                  ? 'bg-emerald-400/15 border border-emerald-400/60 shadow-md'
+                  : 'bg-[#0B1120] border border-transparent hover:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className={`p-2 rounded-lg shrink-0 ${
+                    bhytSubTab === 'ksk'
+                      ? 'bg-emerald-400 text-slate-950'
+                      : 'bg-slate-800 text-slate-300'
+                  }`}
                 >
-                  <span>Mở Form đăng ký BHYT</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-              </div>
-
-              <div className="p-4 border border-slate-800 bg-[#0B1120] rounded-lg space-y-3">
-                <p className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
-                  Bước 2 · Chuyển khoản đóng tiền (473.850 VNĐ)
-                </p>
-                <p className="text-sm text-slate-300">
-                  Chủ tài khoản: <strong className="text-slate-100">Đại học Y Dược Thành phố Hồ Chí Minh</strong>
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="p-3 bg-[#070B14] border border-slate-800 rounded-md flex items-center justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-slate-100">Vietcombank · CN Sài Thành</p>
-                      <p className="font-mono text-sm text-cyan-300 mt-0.5">0511000099999</p>
-                    </div>
-                    <CopyInlineButton text="0511000099999" />
-                  </div>
-                  <div className="p-3 bg-[#070B14] border border-slate-800 rounded-md flex items-center justify-between gap-2">
-                    <div>
-                      <p className="font-semibold text-slate-100">Vietinbank · Chi nhánh 5</p>
-                      <p className="font-mono text-sm text-cyan-300 mt-0.5">112000093351</p>
-                    </div>
-                    <CopyInlineButton text="112000093351" />
-                  </div>
+                  <HeartPulse className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <p
+                    className={`text-sm font-bold truncate ${
+                      bhytSubTab === 'ksk' ? 'text-emerald-300' : 'text-slate-200'
+                    }`}
+                  >
+                    1. Khám sức khỏe Trường Dược (2026–2027)
+                  </p>
+                  <p className="text-xs text-slate-400 truncate">
+                    01/12 – 05/12/2026 · Số hồ sơ, 217 Hồng Bàng &amp; UMC Care
+                  </p>
                 </div>
               </div>
-            </div>
+              <span className="shrink-0 text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                01–05/12
+              </span>
+            </button>
 
-            <div className="text-xs sm:text-sm text-slate-400 space-y-1.5 pt-2 border-t border-slate-800">
-              <p>
-                <strong className="text-slate-200">Sử dụng thẻ:</strong> Cơ quan BHXH không cấp thẻ giấy; sinh viên dùng ảnh thẻ BHYT trên ứng dụng <span className="font-semibold text-slate-200">VssID</span> khi đi khám chữa bệnh.
-              </p>
-              <p>
-                <strong className="text-slate-200">Hỗ trợ lỗi:</strong> {CONTACTS.studentAffairs.name} · ĐT{' '}
-                <span className="font-mono text-slate-200">{CONTACTS.studentAffairs.phone}</span> · {CONTACTS.studentAffairs.email} ({CONTACTS.studentAffairs.location}).
-              </p>
-              <a
-                href="https://drive.google.com/file/d/1-IbVzeG8VsePvVnKFooDHuR6OU9IpaOf/view?usp=drive_link"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 pt-1 text-xs font-medium text-cyan-400 hover:underline"
-              >
-                <span>Xem công văn 521-THONG BAO.DANG KY MUA BHYT NH 25-26</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
+            <button
+              type="button"
+              onClick={() => setBhytSubTab('bhyt')}
+              className={`flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl text-left transition-all cursor-pointer ${
+                bhytSubTab === 'bhyt'
+                  ? 'bg-cyan-400/15 border border-cyan-400/60 shadow-md'
+                  : 'bg-[#0B1120] border border-transparent hover:border-slate-700'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <span
+                  className={`p-2 rounded-lg shrink-0 ${
+                    bhytSubTab === 'bhyt'
+                      ? 'bg-cyan-400 text-slate-950'
+                      : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <p
+                    className={`text-sm font-bold truncate ${
+                      bhytSubTab === 'bhyt' ? 'text-cyan-300' : 'text-slate-200'
+                    }`}
+                  >
+                    2. Bảo hiểm Y tế (BHYT)
+                  </p>
+                  <p className="text-xs text-slate-400 truncate">
+                    Đợt 9 tháng (473.850đ) · Tạo cú pháp chuyển khoản &amp; VssID
+                  </p>
+                </div>
+              </div>
+              <span className="shrink-0 text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                BHYT
+              </span>
+            </button>
           </div>
 
-          {/* Interactive BHYT Syntax Generator */}
-          <aside className="lg:col-span-5 bg-[#111A2E] border border-slate-800 rounded-xl p-6 space-y-4">
-            <div className="flex items-center gap-2 text-cyan-400">
-              <ShieldCheck className="w-5 h-5" />
-              <h3 className="font-heading text-xl font-bold text-slate-50">
-                Tạo nhanh cú pháp chuyển khoản BHYT
-              </h3>
-            </div>
-            <p className="text-xs text-slate-400">
-              Điền MSSV và Họ tên không dấu để tạo chính xác nội dung chuyển khoản theo quy định của nhà trường.
-            </p>
+          {/* SUB-SECTION 1: KHÁM SỨC KHỎE SINH VIÊN */}
+          {bhytSubTab === 'ksk' && (
+            <div className="space-y-6">
+              {/* Compact Timetable Matrix AT TOP for ALL Trường Dược Classes (5470/TB-ĐHYD) */}
+              {(() => {
+                const parsedTo = Number.parseInt(kskToInput.trim(), 10);
+                const hasToFilter = !Number.isNaN(parsedTo) && parsedTo > 0;
+                const hasActiveFilter = kskCohortFilter !== 'ALL' || hasToFilter;
 
-            <div className="space-y-3">
-              <label className="block">
-                <span className="text-xs font-medium text-slate-300">Mã số sinh viên (MSSV)</span>
-                <input
-                  type="text"
-                  value={mssv}
-                  onChange={(e) => setMssv(e.target.value)}
-                  className="mt-1 w-full px-3 py-2 text-sm font-mono bg-[#070B14] border border-slate-700 text-slate-100 rounded-md focus:outline-none focus:border-cyan-400"
-                />
-              </label>
-              <label className="block">
-                <span className="text-xs font-medium text-slate-300">Họ và tên (không dấu)</span>
-                <input
-                  type="text"
-                  value={studentName}
-                  onChange={(e) => setStudentName(e.target.value)}
-                  className="mt-1 w-full px-3 py-2 text-sm bg-[#070B14] border border-slate-700 text-slate-100 rounded-md focus:outline-none focus:border-cyan-400"
-                />
-              </label>
-            </div>
+                const isSlotMatched = (slot: (typeof PHARMACY_HEALTH_CHECKUP_SCHEDULE)[number]) => {
+                  if (kskCohortFilter !== 'ALL' && slot.cohortGroup !== kskCohortFilter) {
+                    return false;
+                  }
+                  if (hasToFilter) {
+                    if (typeof slot.minTo !== 'number' || typeof slot.maxTo !== 'number') {
+                      return false;
+                    }
+                    return parsedTo >= slot.minTo && parsedTo <= slot.maxTo;
+                  }
+                  return true;
+                };
 
-            <div className="p-3.5 bg-[#070B14] border border-slate-800 rounded-lg space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-slate-400">Nội dung chuyển khoản:</span>
-                <CopyInlineButton text={transferSyntax} label="Chép nội dung" />
-              </div>
-              <p className="font-mono text-sm font-semibold text-cyan-300 break-all">
-                {transferSyntax}
-              </p>
-              <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
-                <span>Số tiền: <strong className="font-mono text-slate-100">473850</strong></span>
-                <CopyInlineButton text="473850" label="Chép số tiền" />
+                const matchedSlots = PHARMACY_HEALTH_CHECKUP_SCHEDULE.filter(isSlotMatched);
+
+                const days = [
+                  { isoDate: '2026-12-01', dayLabel: 'Thứ 3', shortDate: '01/12', umc: '30/11' },
+                  { isoDate: '2026-12-02', dayLabel: 'Thứ 4', shortDate: '02/12', umc: '01/12' },
+                  { isoDate: '2026-12-03', dayLabel: 'Thứ 5', shortDate: '03/12', umc: '02/12' },
+                  { isoDate: '2026-12-04', dayLabel: 'Thứ 6', shortDate: '04/12', umc: '03/12' },
+                  { isoDate: '2026-12-05', dayLabel: 'Thứ 7', shortDate: '05/12', umc: '04/12' },
+                ];
+
+                const timeRows: { time: string; session: 'Buổi Sáng' | 'Buổi Chiều'; shortSession: string }[] = [
+                  { time: '7g30', session: 'Buổi Sáng', shortSession: 'Sáng' },
+                  { time: '9g00', session: 'Buổi Sáng', shortSession: 'Sáng' },
+                  { time: '10g00', session: 'Buổi Sáng', shortSession: 'Sáng' },
+                  { time: '13g00', session: 'Buổi Chiều', shortSession: 'Chiều' },
+                  { time: '14g00', session: 'Buổi Chiều', shortSession: 'Chiều' },
+                  { time: '15g00', session: 'Buổi Chiều', shortSession: 'Chiều' },
+                ];
+
+                const cohortTabs: {
+                  id: 'ALL' | 'D25' | 'D26' | 'D24' | 'D23' | 'D22' | 'HD_CNDP';
+                  label: string;
+                }[] = [
+                  { id: 'ALL', label: 'Tất cả' },
+                  { id: 'D25', label: 'Dược 2025 (D25)' },
+                  { id: 'D26', label: 'Dược 2026' },
+                  { id: 'D24', label: 'Dược 2024' },
+                  { id: 'D23', label: 'Dược 2023' },
+                  { id: 'D22', label: 'Dược 2022' },
+                  { id: 'HD_CNDP', label: 'Hóa dược & CNDP' },
+                ];
+
+                const shortClassLabel = (name: string) =>
+                  name
+                    .replace('Dược học ', 'Dược ')
+                    .replace('Công nghệ dược phẩm ', 'CNDP ');
+
+                return (
+                  <section className="bg-[#0E1525] border border-cyan-500/35 rounded-xl p-4 sm:p-5 space-y-3.5 shadow-lg">
+                    {/* Compact Top Header */}
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[10px] uppercase tracking-widest text-cyan-400 font-semibold">
+                            Thời gian biểu Khám sức khỏe Trường Dược · 5470/TB-ĐHYD
+                          </span>
+                          <span className="text-[10px] font-mono text-amber-300 bg-amber-400/10 border border-amber-400/30 px-2 py-0.5 rounded">
+                            Lầu 1 - Khối C (217 Hồng Bàng)
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-400">
+                          Chưa đủ 18t dự kiến khám <span className="font-mono text-amber-300 font-semibold">12/12/2026</span> · Khai báo UMC Care trước 01 ngày.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0B1120] border border-slate-700 focus-within:border-emerald-400">
+                          <span className="text-[11px] text-slate-400 whitespace-nowrap">
+                            Tổ:
+                          </span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={42}
+                            value={kskToInput}
+                            onChange={(e) => setKskToInput(e.target.value)}
+                            placeholder="1–42"
+                            className="w-12 bg-transparent text-xs font-mono text-emerald-300 placeholder:text-slate-600 focus:outline-none"
+                          />
+                        </label>
+                        {kskToInput && (
+                          <button
+                            type="button"
+                            onClick={() => setKskToInput('')}
+                            className="px-2 py-1 text-[11px] font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded-md cursor-pointer"
+                          >
+                            Xóa
+                          </button>
+                        )}
+                        <a
+                          href={PHARMACY_HEALTH_CHECKUP_PDF}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 bg-[#0B1120] hover:bg-[#131C31] border border-cyan-500/35 rounded-md transition-colors whitespace-nowrap"
+                        >
+                          <FileText className="w-3.5 h-3.5 shrink-0" />
+                          <span>PDF 5470</span>
+                        </a>
+                      </div>
+                    </div>
+
+                    {/* Compact Cohort Filter Pills */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1">
+                        {cohortTabs.map((tab) => {
+                          const active = kskCohortFilter === tab.id;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setKskCohortFilter(tab.id)}
+                              className={`px-2.5 py-1 text-[11px] font-medium rounded-md border transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-emerald-400 text-slate-950 border-emerald-400 font-bold'
+                                  : 'bg-[#0B1120] text-slate-300 border-slate-800 hover:border-emerald-400/50'
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {hasActiveFilter && (
+                        <span className="text-[11px] font-mono text-emerald-300">
+                          {matchedSlots.length > 0
+                            ? `Tìm thấy ${matchedSlots.length} khung giờ khớp`
+                            : 'Không có khung giờ khớp'}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Compact 5-Day × 6-Slot Timetable Matrix */}
+                    <div className="overflow-x-auto rounded-lg border border-slate-800 bg-[#080D1A]">
+                      <table className="w-full min-w-[720px] border-collapse text-left text-[11px]">
+                        <thead>
+                          <tr className="border-b border-slate-800 bg-[#070B14]">
+                            <th className="py-2 px-2.5 w-24 font-semibold text-slate-400 uppercase tracking-wider border-r border-slate-800/80">
+                              Giờ / Thứ
+                            </th>
+                            {days.map((d) => (
+                              <th
+                                key={d.isoDate}
+                                className="py-2 px-2.5 font-semibold text-slate-100 border-r last:border-r-0 border-slate-800/80"
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span>
+                                    {d.dayLabel}{' '}
+                                    <span className="font-mono text-cyan-300">{d.shortDate}</span>
+                                  </span>
+                                  <span className="text-[9px] font-mono font-normal text-amber-300/90">
+                                    UMC ≤{d.umc}
+                                  </span>
+                                </div>
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800/70">
+                          {timeRows.map((row, rowIdx) => {
+                            const isAfternoonStart = rowIdx === 3;
+                            return (
+                              <tr
+                                key={row.time}
+                                className={
+                                  isAfternoonStart ? 'border-t-2 border-t-slate-700/80' : ''
+                                }
+                              >
+                                <td className="py-2 px-2.5 align-middle border-r border-slate-800/80 bg-[#0B1120]/70 whitespace-nowrap">
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <span className="font-mono font-bold text-emerald-300">
+                                      {row.time}
+                                    </span>
+                                    <span
+                                      className={`text-[9px] px-1.5 py-0.5 rounded border ${
+                                        row.session === 'Buổi Sáng'
+                                          ? 'bg-amber-400/10 text-amber-200 border-amber-400/25'
+                                          : 'bg-sky-400/10 text-sky-200 border-sky-400/25'
+                                      }`}
+                                    >
+                                      {row.shortSession}
+                                    </span>
+                                  </div>
+                                </td>
+
+                                {days.map((d) => {
+                                  const cellSlots = PHARMACY_HEALTH_CHECKUP_SCHEDULE.filter(
+                                    (s) => s.isoDate === d.isoDate && s.time === row.time
+                                  );
+                                  return (
+                                    <td
+                                      key={d.isoDate}
+                                      className="p-1.5 align-top border-r last:border-r-0 border-slate-800/70"
+                                    >
+                                      {cellSlots.length > 0 ? (
+                                        <div className="space-y-1">
+                                          {cellSlots.map((slot) => {
+                                            const matched = isSlotMatched(slot);
+                                            return (
+                                              <div
+                                                key={slot.id}
+                                                className={`px-2 py-1 rounded border leading-tight transition-all ${
+                                                  !matched
+                                                    ? 'opacity-20 bg-[#0B1120] border-slate-800/60'
+                                                    : hasActiveFilter
+                                                      ? 'bg-emerald-400/15 border-emerald-400 text-slate-50 shadow-sm'
+                                                      : slot.isCurrentCohort
+                                                        ? 'bg-cyan-400/12 border-cyan-400/50 text-slate-50'
+                                                        : 'bg-[#0E1525] border-slate-700/80 text-slate-200'
+                                                }`}
+                                              >
+                                                <div className="flex items-center justify-between gap-1">
+                                                  <span className="font-semibold truncate">
+                                                    {shortClassLabel(slot.className)}
+                                                  </span>
+                                                  {slot.isCurrentCohort && (
+                                                    <span className="text-[9px] font-mono font-bold text-cyan-300 shrink-0">
+                                                      D25
+                                                    </span>
+                                                  )}
+                                                </div>
+                                                <p className="font-mono text-[10px] text-cyan-300 mt-0.5">
+                                                  {slot.groupRangeLabel}
+                                                </p>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      ) : (
+                                        <span className="block text-center text-slate-700 select-none py-1">
+                                          —
+                                        </span>
+                                      )}
+                                    </td>
+                                  );
+                                })}
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                );
+              })()}
+
+              {/* Notice & Drive + UMC Care Guide Below Timetable */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                <div className="lg:col-span-7 bg-[#0E1525] border border-emerald-500/35 rounded-xl p-6 sm:p-8 space-y-6">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2.5 py-0.5 text-[11px] font-mono uppercase tracking-wider font-semibold text-emerald-300 bg-emerald-400/15 border border-emerald-400/40 rounded">
+                        Phòng KH-ĐT-ĐN · Số 5470/TB-ĐHYD
+                      </span>
+                      <span className="text-xs font-mono text-amber-300 font-medium">
+                        01/12/2026 – 05/12/2026
+                      </span>
+                    </div>
+                    <h2 className="mt-2 font-heading text-2xl sm:text-3xl font-bold text-slate-50 leading-tight">
+                      Thông báo số hồ sơ &amp; Lịch khám sức khỏe Trường Dược (2026–2027)
+                    </h2>
+                    <p className="mt-2 text-sm text-slate-300 leading-relaxed">
+                      Phòng KH-ĐT-ĐN và Phòng HCTH thông báo lịch cùng <strong className="text-slate-100">SỐ HỒ SƠ</strong> khám sức khỏe từ ngày <strong className="text-emerald-300 font-mono">01/12/2026</strong> đến ngày <strong className="text-emerald-300 font-mono">05/12/2026</strong> dành cho toàn thể sinh viên Trường Dược.
+                    </p>
+                  </div>
+
+                  {/* Time & Location Highlight Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="p-4 rounded-xl bg-[#0B1120] border border-slate-800 space-y-1.5">
+                      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                        <Clock className="w-4 h-4 shrink-0" />
+                        <span>Thời gian khám</span>
+                      </div>
+                      <p className="text-sm font-bold text-slate-100 font-mono">
+                        01/12/2026 – 05/12/2026
+                      </p>
+                      <p className="text-xs text-amber-300">
+                        SV chưa đủ 18 tuổi dự kiến khám ngày <span className="font-mono font-semibold">12/12/2026</span>
+                      </p>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-[#0B1120] border border-slate-800 space-y-1.5">
+                      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-cyan-300">
+                        <MapPin className="w-4 h-4 shrink-0" />
+                        <span>Địa điểm khám</span>
+                      </div>
+                      <p className="text-sm font-bold text-slate-100">
+                        Lầu 1 - Khối C
+                      </p>
+                      <p className="text-xs text-slate-300">
+                        Đối diện Đại giảng đường; 217 Hồng Bàng, phường Chợ Lớn
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Key Notes */}
+                  <div className="space-y-3">
+                    <h3 className="text-sm font-bold uppercase tracking-wider text-slate-200">
+                      Các điểm lưu ý khi đi khám sức khỏe
+                    </h3>
+
+                    <div className="space-y-3 text-sm text-slate-300">
+                      <div className="p-4 rounded-lg bg-[#0B1120] border border-slate-800 flex items-start gap-3">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                        <p className="leading-relaxed">
+                          <strong className="text-slate-100">Độ tuổi quy định:</strong> Sinh viên đi khám phải từ <strong className="text-emerald-300">đủ 18 tuổi trở lên</strong> (tính đến ngày khám). Đối với sinh viên chưa đủ 18 tuổi dự kiến khám vào ngày <strong className="text-amber-300 font-mono">12/12/2026</strong>.
+                        </p>
+                      </div>
+
+                      <div className="p-4 rounded-lg bg-[#0B1120] border border-slate-800 flex items-start gap-3">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                        <p className="leading-relaxed">
+                          <strong className="text-slate-100">Phiếu khám sức khỏe toàn dân:</strong> Ghi đầy đủ thông tin trong Phiếu khám sức khỏe toàn dân (bao gồm cả <strong className="text-cyan-300">số hồ sơ do Bệnh viện cung cấp</strong> trong file đính kèm).
+                        </p>
+                      </div>
+
+                      <div className="p-4 rounded-lg bg-[#0B1120] border border-amber-500/35 flex items-start gap-3">
+                        <Smartphone className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                        <div className="space-y-1 leading-relaxed">
+                          <p>
+                            <strong className="text-amber-300">Khai báo UMC Care (trước ngày khám 01 ngày):</strong> Cài đặt ứng dụng <strong className="text-slate-100">UMC Care</strong> và khai báo bệnh sử trước ngày khám 01 ngày.
+                          </p>
+                          <p className="text-xs text-slate-400">
+                            Đăng nhập UMC Care → Chức năng → Khảo sát → Khai thác thông tin trước khám sức khỏe toàn dân → Thực hiện khảo sát và ký tên → Chụp màn hình đã thực hiện.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-lg bg-[#0B1120] border border-slate-800 flex items-start gap-3">
+                        <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                        <p className="leading-relaxed">
+                          <strong className="text-slate-100">Xem kết quả khám sức khỏe:</strong> Tra cứu trên app <strong className="text-cyan-300">Công dân số</strong> hoặc <strong className="text-cyan-300">VNeID</strong> sau ngày khám <strong className="text-slate-100 font-mono">05–07 ngày</strong>.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-800 text-xs sm:text-sm text-slate-400 italic">
+                    Đề nghị sinh viên tham gia khám theo thông báo và thực hiện theo hướng dẫn. Trân trọng./.
+                  </div>
+                </div>
+
+                {/* Right Column: Drive Folder & UMC Care Step-by-step */}
+                <aside className="lg:col-span-5 space-y-5">
+                  <div className="bg-[#111A2E] border border-emerald-500/35 rounded-xl p-6 space-y-4">
+                    <div className="flex items-center gap-2 text-emerald-300">
+                      <FolderOpen className="w-5 h-5" />
+                      <h3 className="font-heading text-xl font-bold text-slate-50">
+                        File lịch &amp; Số hồ sơ
+                      </h3>
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      Tra cứu <strong className="text-emerald-300">số hồ sơ</strong> trên Drive Trường Dược và xem văn bản gốc <strong className="text-slate-100">5470/TB-ĐHYD</strong> trước khi đi khám.
+                    </p>
+                    <div className="space-y-2.5">
+                      <HoverPreviewCard
+                        url="https://drive.google.com/drive/folders/1JO21hLrWifHsRa1SYIfMRW8W848sn9IJ?usp=drive_link"
+                        label="Thư mục Drive: Số hồ sơ & Lịch khám sức khỏe (2026–2027)"
+                      >
+                        <a
+                          href="https://drive.google.com/drive/folders/1JO21hLrWifHsRa1SYIfMRW8W848sn9IJ?usp=drive_link"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-xs sm:text-sm font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors shadow-sm"
+                        >
+                          <span>Mở thư mục Drive Số hồ sơ</span>
+                          <ExternalLink className="w-4 h-4 shrink-0" />
+                        </a>
+                      </HoverPreviewCard>
+
+                      <a
+                        href={PHARMACY_HEALTH_CHECKUP_PDF}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-cyan-300 bg-[#0B1120] hover:bg-[#131C31] border border-cyan-500/35 rounded-lg transition-colors"
+                      >
+                        <FileText className="w-4 h-4 shrink-0" />
+                        <span>Xem Thông báo 5470/TB-ĐHYD (.pdf)</span>
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="bg-[#0E1525] border border-slate-800 rounded-xl p-6 space-y-4">
+                    <div className="flex items-center gap-2 text-amber-300">
+                      <Smartphone className="w-5 h-5" />
+                      <h3 className="font-heading text-lg font-bold text-slate-50">
+                        Các bước khai báo UMC Care
+                      </h3>
+                    </div>
+                    <p className="text-xs text-slate-400">
+                      Thực hiện <strong className="text-amber-300">trước ngày khám 01 ngày</strong>:
+                    </p>
+                    <ol className="space-y-2.5 text-xs sm:text-sm">
+                      {[
+                        'Đăng nhập ứng dụng UMC Care',
+                        'Chọn mục Chức năng',
+                        'Chọn Khảo sát',
+                        'Chọn Khai thác thông tin trước khám sức khỏe toàn dân',
+                        'Thực hiện khảo sát và ký tên xác nhận',
+                        'Chụp màn hình đã thực hiện để đối chiếu khi đi khám',
+                      ].map((step, idx) => (
+                        <li
+                          key={step}
+                          className="flex items-start gap-2.5 p-2.5 rounded-lg bg-[#0B1120] border border-slate-800/90 text-slate-200"
+                        >
+                          <span className="w-5 h-5 rounded bg-amber-400/15 border border-amber-400/40 text-amber-300 font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                            {idx + 1}
+                          </span>
+                          <span className="leading-snug">{step}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                </aside>
               </div>
             </div>
-          </aside>
+          )}
+
+          {/* SUB-SECTION 2: BẢO HIỂM Y TẾ (BHYT) */}
+          {bhytSubTab === 'bhyt' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              <div className="lg:col-span-7 bg-[#0E1525] border border-slate-800 rounded-xl p-6 sm:p-8 space-y-6">
+                <div>
+                  <p className="text-xs uppercase tracking-widest text-cyan-400 font-semibold">
+                    Thông báo từ CVHT (Thầy Nguyễn Thanh Minh) · Hạn 16:00 ngày 20/03/2026
+                  </p>
+                  <h2 className="mt-1 font-heading text-2xl sm:text-3xl font-bold text-slate-50">
+                    Đăng ký mua BHYT đợt 9 tháng (01/04 – 31/12/2026)
+                  </h2>
+                  <p className="mt-2 text-sm text-slate-300">
+                    Dành cho các bạn chưa đăng ký mua BHYT các đợt trước tại trường hoặc thẻ BHYT sắp hết hạn. Bắt buộc hoàn thành đủ cả 2 bước dưới đây.
+                  </p>
+                </div>
+
+                <div className="space-y-4">
+                  <div className="p-4 border border-slate-800 bg-[#0B1120] rounded-lg">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
+                      Bước 1 · Điền Form đăng ký trực tuyến
+                    </p>
+                    <p className="mt-1 text-sm text-slate-300">
+                      Điền đầy đủ thông tin cá nhân trên biểu mẫu Microsoft Forms của nhà trường.
+                    </p>
+                    <a
+                      href="https://forms.office.com/r/KMcXuG6ytD"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-md"
+                    >
+                      <span>Mở Form đăng ký BHYT</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+
+                  <div className="p-4 border border-slate-800 bg-[#0B1120] rounded-lg space-y-3">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-cyan-400">
+                      Bước 2 · Chuyển khoản đóng tiền (473.850 VNĐ)
+                    </p>
+                    <p className="text-sm text-slate-300">
+                      Chủ tài khoản: <strong className="text-slate-100">Đại học Y Dược Thành phố Hồ Chí Minh</strong>
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div className="p-3 bg-[#070B14] border border-slate-800 rounded-md flex items-center justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-slate-100">Vietcombank · CN Sài Thành</p>
+                          <p className="font-mono text-sm text-cyan-300 mt-0.5">0511000099999</p>
+                        </div>
+                        <CopyInlineButton text="0511000099999" />
+                      </div>
+                      <div className="p-3 bg-[#070B14] border border-slate-800 rounded-md flex items-center justify-between gap-2">
+                        <div>
+                          <p className="font-semibold text-slate-100">Vietinbank · Chi nhánh 5</p>
+                          <p className="font-mono text-sm text-cyan-300 mt-0.5">112000093351</p>
+                        </div>
+                        <CopyInlineButton text="112000093351" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-xs sm:text-sm text-slate-400 space-y-1.5 pt-2 border-t border-slate-800">
+                  <p>
+                    <strong className="text-slate-200">Sử dụng thẻ:</strong> Cơ quan BHXH không cấp thẻ giấy; sinh viên dùng ảnh thẻ BHYT trên ứng dụng <span className="font-semibold text-slate-200">VssID</span> khi đi khám chữa bệnh.
+                  </p>
+                  <p>
+                    <strong className="text-slate-200">Hỗ trợ lỗi:</strong> {CONTACTS.studentAffairs.name} · ĐT{' '}
+                    <span className="font-mono text-slate-200">{CONTACTS.studentAffairs.phone}</span> · {CONTACTS.studentAffairs.email} ({CONTACTS.studentAffairs.location}).
+                  </p>
+                  <a
+                    href="https://drive.google.com/file/d/1-IbVzeG8VsePvVnKFooDHuR6OU9IpaOf/view?usp=drive_link"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 pt-1 text-xs font-medium text-cyan-400 hover:underline"
+                  >
+                    <span>Xem công văn 521-THONG BAO.DANG KY MUA BHYT NH 25-26</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
+
+              {/* Interactive BHYT Syntax Generator */}
+              <aside className="lg:col-span-5 bg-[#111A2E] border border-slate-800 rounded-xl p-6 space-y-4">
+                <div className="flex items-center gap-2 text-cyan-400">
+                  <ShieldCheck className="w-5 h-5" />
+                  <h3 className="font-heading text-xl font-bold text-slate-50">
+                    Tạo nhanh cú pháp chuyển khoản BHYT
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-400">
+                  Điền MSSV và Họ tên không dấu để tạo chính xác nội dung chuyển khoản theo quy định của nhà trường.
+                </p>
+
+                <div className="space-y-3">
+                  <label className="block">
+                    <span className="text-xs font-medium text-slate-300">Mã số sinh viên (MSSV)</span>
+                    <input
+                      type="text"
+                      value={mssv}
+                      onChange={(e) => setMssv(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 text-sm font-mono bg-[#070B14] border border-slate-700 text-slate-100 rounded-md focus:outline-none focus:border-cyan-400"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-xs font-medium text-slate-300">Họ và tên (không dấu)</span>
+                    <input
+                      type="text"
+                      value={studentName}
+                      onChange={(e) => setStudentName(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 text-sm bg-[#070B14] border border-slate-700 text-slate-100 rounded-md focus:outline-none focus:border-cyan-400"
+                    />
+                  </label>
+                </div>
+
+                <div className="p-3.5 bg-[#070B14] border border-slate-800 rounded-lg space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-slate-400">Nội dung chuyển khoản:</span>
+                    <CopyInlineButton text={transferSyntax} label="Chép nội dung" />
+                  </div>
+                  <p className="font-mono text-sm font-semibold text-cyan-300 break-all">
+                    {transferSyntax}
+                  </p>
+                  <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-xs text-slate-400">
+                    <span>Số tiền: <strong className="font-mono text-slate-100">473850</strong></span>
+                    <CopyInlineButton text="473850" label="Chép số tiền" />
+                  </div>
+                </div>
+              </aside>
+            </div>
+          )}
         </div>
       )}
 
