@@ -269,75 +269,165 @@ export function HandbookView({ initialTab }: HandbookViewProps) {
 
       {/* TAB 2: KHẢO THÍ & PHÚC KHẢO */}
       {activeTab === 'exam' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-7 bg-[#0E1525] border border-slate-800 rounded-xl p-6 sm:p-8 space-y-5">
-            <div>
-              <p className="text-xs uppercase tracking-widest text-amber-300 font-semibold">
-                Áp dụng cho tất cả các môn thi tại Trường Dược
-              </p>
-              <h2 className="mt-1 font-heading text-2xl sm:text-3xl font-bold text-slate-50">
-                Quy chế &amp; Cách nộp Đơn xin Phúc khảo điểm thi
-              </h2>
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            <div className="lg:col-span-7 bg-[#0E1525] border border-slate-800 rounded-xl p-6 sm:p-8 space-y-5">
+              <div>
+                <p className="text-xs uppercase tracking-widest text-amber-300 font-semibold">
+                  Áp dụng cho tất cả các môn thi tại Trường Dược
+                </p>
+                <h2 className="mt-1 font-heading text-2xl sm:text-3xl font-bold text-slate-50">
+                  Quy chế &amp; Cách nộp Đơn xin Phúc khảo điểm thi
+                </h2>
+              </div>
+
+              <div className="p-4 bg-[#0B1120] border border-slate-800 rounded-lg space-y-2 text-sm text-slate-300">
+                <p>
+                  <strong className="text-slate-100">Thời hạn áp dụng:</strong> Trong vòng{' '}
+                  <span className="font-mono font-semibold text-amber-300">07 ngày</span> kể từ ngày công bố điểm.
+                </p>
+                <p>
+                  <strong className="text-slate-100">Quy trình từ năm học 2026 trở đi:</strong> Tất cả hồ sơ phúc khảo đều thực hiện trực tiếp thông qua Phòng KH-ĐT-ĐN (không cần qua lớp trưởng).
+                </p>
+                <p>
+                  <strong className="text-slate-100">Địa điểm nộp đơn:</strong> Văn phòng Phòng KH-ĐT-ĐN tại{' '}
+                  <span className="font-medium text-cyan-300">
+                    sảnh tầng trệt tòa hành chính, nằm một bên Vườn Dược Liệu
+                  </span>{' '}
+                  (đi vào sẽ thấy đối diện cửa chính).
+                </p>
+              </div>
+
+              <div className="pt-2">
+                <a
+                  href={EXAM_FORMS[0].url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg whitespace-nowrap"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>Tải Đơn xin chấm phúc khảo</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
             </div>
 
-            <div className="p-4 bg-[#0B1120] border border-slate-800 rounded-lg space-y-2 text-sm text-slate-300">
-              <p>
-                <strong className="text-slate-100">Thời hạn áp dụng:</strong> Trong vòng{' '}
-                <span className="font-mono font-semibold text-amber-300">07 ngày</span> kể từ ngày công bố điểm.
+            <div className="lg:col-span-5 bg-[#0E1525] border border-slate-800 rounded-xl p-6">
+              <h3 className="font-heading text-xl font-bold text-slate-50">
+                Biểu mẫu Quy trình Khảo thí ĐHYD TP.HCM
+              </h3>
+              <p className="mt-1 text-xs text-slate-400">
+                Bộ biểu mẫu chính thức đính kèm từ Phòng ĐBCLGD &amp; Khảo thí.
               </p>
-              <p>
-                <strong className="text-slate-100">Quy trình từ năm học 2026 trở đi:</strong> Tất cả hồ sơ phúc khảo đều thực hiện trực tiếp thông qua Phòng KH-ĐT-ĐN (không cần qua lớp trưởng).
-              </p>
-              <p>
-                <strong className="text-slate-100">Địa điểm nộp đơn:</strong> Văn phòng Phòng KH-ĐT-ĐN tại{' '}
-                <span className="font-medium text-cyan-300">
-                  sảnh tầng trệt tòa hành chính, nằm một bên Vườn Dược Liệu
-                </span>{' '}
-                (đi vào sẽ thấy đối diện cửa chính).
-              </p>
+              <div className="mt-4 divide-y divide-slate-800">
+                {EXAM_FORMS.slice(1).map((form) => (
+                  <a
+                    key={form.title}
+                    href={form.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="py-3.5 flex items-start justify-between gap-3 group"
+                  >
+                    <div>
+                      <p className="text-sm font-medium text-slate-200 group-hover:text-cyan-300">
+                        {form.title}
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-400">{form.note}</p>
+                    </div>
+                    <ExternalLink className="w-4 h-4 text-slate-500 group-hover:text-cyan-400 shrink-0 mt-0.5" />
+                  </a>
+                ))}
+              </div>
             </div>
+          </div>
 
-            <div className="pt-2">
+          {/* Nhắc nhở Phòng KH-ĐT-ĐN: Quy định học phần lý thuyết K2025 trở về trước & K2026+ */}
+          <section className="bg-[#0E1525] border border-cyan-500/35 rounded-xl p-6 sm:p-8 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
+              <div>
+                <p className="text-xs uppercase tracking-widest text-cyan-400 font-semibold">
+                  Phòng KH-ĐT-ĐN nhắc lại · Sinh viên từ K2025 trở về trước
+                </p>
+                <h2 className="mt-1 font-heading text-xl sm:text-2xl font-bold text-slate-50">
+                  Quy định đánh giá học phần lý thuyết &amp; Trọng số điểm học phần K2026+
+                </h2>
+              </div>
               <a
-                href={EXAM_FORMS[0].url}
+                href="https://elearning.ump.edu.vn"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-cyan-300 bg-[#0B1120] hover:bg-[#131C31] border border-cyan-500/35 rounded-lg transition-colors whitespace-nowrap self-start sm:self-auto"
               >
-                <FileText className="w-4 h-4" />
-                <span>Tải Đơn xin chấm phúc khảo</span>
+                <span>Xem Đề cương trên E-learning</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
             </div>
-          </div>
 
-          <div className="lg:col-span-5 bg-[#0E1525] border border-slate-800 rounded-xl p-6">
-            <h3 className="font-heading text-xl font-bold text-slate-50">
-              Biểu mẫu Quy trình Khảo thí ĐHYD TP.HCM
-            </h3>
-            <p className="mt-1 text-xs text-slate-400">
-              Bộ biểu mẫu chính thức đính kèm từ Phòng ĐBCLGD &amp; Khảo thí.
-            </p>
-            <div className="mt-4 divide-y divide-slate-800">
-              {EXAM_FORMS.slice(1).map((form) => (
-                <a
-                  key={form.title}
-                  href={form.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="py-3.5 flex items-start justify-between gap-3 group"
-                >
-                  <div>
-                    <p className="text-sm font-medium text-slate-200 group-hover:text-cyan-300">
-                      {form.title}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Khối 1: K2025 trở về trước */}
+              <div className="p-5 rounded-xl bg-[#0B1120] border border-amber-500/35 space-y-3">
+                <div className="flex items-center gap-2 text-amber-300">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <h3 className="text-sm font-bold uppercase tracking-wider">
+                    Quy định các học phần lý thuyết (K2025 trở về trước)
+                  </h3>
+                </div>
+                <ul className="space-y-2.5 text-sm text-slate-200 leading-relaxed">
+                  <li className="flex items-start gap-2.5">
+                    <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                    <span>
+                      Sinh viên <strong className="text-amber-300">vắng thi giữa kỳ không có lý do chính đáng</strong> sẽ{' '}
+                      <strong className="text-rose-300">không được đánh giá cuối kỳ</strong>.
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                    <span>
+                      Sinh viên <strong className="text-amber-300">vắng học &gt;20% số tiết lên lớp</strong> thì{' '}
+                      <strong className="text-rose-300">không được đánh giá cuối kỳ</strong>.
+                    </span>
+                  </li>
+                </ul>
+              </div>
+
+              {/* Khối 2: Học phần của khóa K2026 trở đi */}
+              <div className="p-5 rounded-xl bg-[#0B1120] border border-emerald-500/35 space-y-3">
+                <div className="flex items-center gap-2 text-emerald-300">
+                  <ClipboardList className="w-4 h-4 shrink-0" />
+                  <h3 className="text-sm font-bold uppercase tracking-wider">
+                    Khi đăng ký học phần của khóa K2026 trở đi
+                  </h3>
+                </div>
+                <div className="space-y-3 text-xs sm:text-sm text-slate-200">
+                  <div className="p-3 rounded-lg bg-[#0E1525] border border-slate-800 space-y-1.5">
+                    <p className="font-semibold text-emerald-300">
+                      Học phần thông thường (≥ 2 tín chỉ · tối thiểu 3 điểm thành phần):
                     </p>
-                    <p className="mt-0.5 text-xs text-slate-400">{form.note}</p>
+                    <p className="text-slate-300">
+                      Kiểm tra thường xuyên <span className="font-mono font-bold text-emerald-300">20%</span> · Thi giữa kỳ{' '}
+                      <span className="font-mono font-bold text-cyan-300">25%</span> · Thi cuối kỳ{' '}
+                      <span className="font-mono font-bold text-amber-300">55%</span>
+                    </p>
                   </div>
-                  <ExternalLink className="w-4 h-4 text-slate-500 group-hover:text-cyan-400 shrink-0 mt-0.5" />
-                </a>
-              ))}
+                  <div className="p-3 rounded-lg bg-[#0E1525] border border-slate-800 space-y-1.5">
+                    <p className="font-semibold text-cyan-300">
+                      Học phần &lt; 2 tín chỉ (có thể chỉ có 2 điểm đánh giá):
+                    </p>
+                    <p className="text-slate-300">
+                      Thi giữa kỳ <span className="font-mono font-bold text-cyan-300">30%</span> · Thi cuối kỳ{' '}
+                      <span className="font-mono font-bold text-amber-300">70%</span>
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
-          </div>
+
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed bg-[#0B1120] border border-slate-800 rounded-lg p-4">
+              <strong className="text-slate-100">Lưu ý chung:</strong> Các điểm thành phần được đánh giá theo{' '}
+              <strong className="text-emerald-300">thang điểm 10</strong>. Phương pháp đánh giá, hình thức đánh giá, trọng số của mỗi điểm thành phần được quy định trong{' '}
+              <strong className="text-cyan-300">đề cương chi tiết</strong> của mỗi học phần (tham khảo tại trang e-learning).
+            </p>
+          </section>
         </div>
       )}
 

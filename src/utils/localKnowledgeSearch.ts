@@ -114,6 +114,29 @@ const TOPIC_RULES: {
       '• Thời hạn phúc khảo: Trong vòng **7 ngày** kể từ ngày công bố điểm.\n• Nơi nộp đơn trực tiếp: Phòng KH-ĐT-ĐN (sảnh tầng trệt tòa hành chính, một bên Vườn Dược Liệu, đối diện cửa chính — không cần qua lớp trưởng).\n• Email Phòng KH-ĐT-ĐN: ree.sp@ump.edu.vn\n• Biểu mẫu & chi tiết đã có sẵn trong mục Cẩm nang → Khảo thí.',
   },
   {
+    id: 'quy-dinh-danh-gia-hoc-phan',
+    title: 'Quy định học phần lý thuyết (K2025 trở về trước & K2026+)',
+    keywords: [
+      'vang thi giua ky',
+      'vang hoc 20',
+      '20 so tiet',
+      'khong duoc danh gia cuoi ky',
+      'hoc phan ly thuyet',
+      'k2025 tro ve truoc',
+      'khoa k2026',
+      'diem thanh phan',
+      'kiem tra thuong xuyen',
+      'trong so',
+      'nho hon 2 tin chi',
+      'duoi 2 tin chi',
+      'thang diem 10',
+      'de cuong chi tiet',
+    ],
+    target: { section: 'handbook', handbookTab: 'exam' },
+    answer:
+      '• **SV từ K2025 trở về trước (học phần lý thuyết):**\n  - Vắng thi giữa kỳ không có lý do chính đáng → **không được đánh giá cuối kỳ**.\n  - Vắng học **>20% số tiết lên lớp** → **không được đánh giá cuối kỳ**.\n• **Đăng ký học các học phần của khóa K2026 trở đi:**\n  - Tối thiểu **3 điểm thành phần**: Kiểm tra thường xuyên (**20%**) + Thi giữa kỳ (**25%**) + Thi cuối kỳ (**55%**).\n  - Học phần **< 2 tín chỉ** có thể chỉ có **2 điểm đánh giá**: Thi giữa kỳ (**30%**) + Thi cuối kỳ (**70%**).\n• Các điểm đánh giá theo **thang điểm 10**. Xem chi tiết phương pháp, hình thức và trọng số trong **đề cương chi tiết tại trang e-learning**.',
+  },
+  {
     id: 'kham-suc-khoe',
     title: 'Lịch Khám sức khỏe Trường Dược (01/12–05/12/2026)',
     keywords: ['kham suc khoe', 'suc khoe', 'umc care', 'so ho so', '217 hong bang', '5470', 'cong dan so', 'vneid'],
@@ -274,10 +297,33 @@ export function tryResolveQueryLocally(queryText: string): LocalSearchResolution
     }
   }
 
-  // 2. Check HK2 Schedule queries by class (D25A/D25B/D25C/D25D) or "lịch học / lịch thi"
-  const matchedClass = (['D25A', 'D25B', 'D25C', 'D25D'] as const).find((c) =>
-    norm.includes(c.toLowerCase())
-  );
+  // 2. Check HK2 Schedule queries by class (all 21 classes) or "lịch học / lịch thi"
+  const CLASS_QUERY_ALIASES: Array<{ code: (typeof HK2_SCHEDULE_EVENTS)[number]['classCode']; tokens: string[] }> = [
+    { code: 'D26A', tokens: ['d26a', 'd1a'] },
+    { code: 'D26B', tokens: ['d26b', 'd1b'] },
+    { code: 'D26C', tokens: ['d26c', 'd1c'] },
+    { code: 'D26D', tokens: ['d26d', 'd1d'] },
+    { code: 'D25A', tokens: ['d25a', 'd2a'] },
+    { code: 'D25B', tokens: ['d25b', 'd2b'] },
+    { code: 'D25C', tokens: ['d25c', 'd2c'] },
+    { code: 'D25D', tokens: ['d25d', 'd2d'] },
+    { code: 'D24A', tokens: ['d24a', 'd3a'] },
+    { code: 'D24B', tokens: ['d24b', 'd3b'] },
+    { code: 'D24C', tokens: ['d24c', 'd3c'] },
+    { code: 'D24D', tokens: ['d24d', 'd3d'] },
+    { code: 'D23A', tokens: ['d23a', 'd4a'] },
+    { code: 'D23B', tokens: ['d23b', 'd4b'] },
+    { code: 'D23C', tokens: ['d23c', 'd4c'] },
+    { code: 'D23D', tokens: ['d23d', 'd4d'] },
+    { code: 'D22', tokens: ['d22', 'd5'] },
+    { code: 'HD24', tokens: ['hd24', 'hd 24'] },
+    { code: 'HD25', tokens: ['hd25', 'hd 25'] },
+    { code: 'HD26', tokens: ['hd26', 'hd 26'] },
+    { code: 'CNDP26', tokens: ['cndp26', 'cndp 26', 'cndp'] },
+  ];
+  const matchedClass = CLASS_QUERY_ALIASES.find(({ tokens }) =>
+    tokens.some((tok) => new RegExp(`\\b${tok}\\b`, 'i').test(norm))
+  )?.code;
   if (
     matchedClass &&
     (norm.includes('lich') || norm.includes('thi') || norm.includes('phong') || norm.includes('hoc'))
@@ -291,9 +337,9 @@ export function tryResolveQueryLocally(queryText: string): LocalSearchResolution
     );
     return {
       handledLocally: true,
-      answerText: `Đã tìm thấy lịch HK2 cho lớp **${matchedClass}** (mẫu các buổi gần đây):\n${lines.join(
+      answerText: `Đã tìm thấy lịch HK2 cho lớp **${matchedClass}** (mẫu các buổi học):\n${lines.join(
         '\n'
-      )}\n• Mở mục **Deadline** → **Bộ đếm lịch theo ngày** và chọn lớp ${matchedClass} để xem đầy đủ từng ngày.`,
+      )}\n• Mở mục **Deadline** → **Bộ đếm lịch theo ngày**, chọn khối tương ứng và bấm **${matchedClass}** để xem đầy đủ từng ngày.`,
       relatedItems: [
         {
           id: 'dl-schedule-jump',

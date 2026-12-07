@@ -13,7 +13,7 @@ import { PersonalHomeView } from './components/PersonalHomeView';
 import { PrivacyPolicyModal } from './components/PrivacyPolicyModal';
 import { StudyView } from './components/StudyView';
 import { TermsModal } from './components/TermsModal';
-import { CONTACTS, HandbookTab, NavSection } from './data/d25bData';
+import { CONTACTS, HandbookTab, isValidScheduleClassCode, NavSection } from './data/d25bData';
 import { getCachedDriveAccessToken, subscribeAuthState } from './firebase';
 import { saveBackupToGoogleDrive } from './services/driveBackupService';
 import {
@@ -62,13 +62,7 @@ export default function App() {
   const [preferredClass, setPreferredClass] = useState<PreferredScheduleClass>(() => {
     try {
       const saved = localStorage.getItem(PREFERRED_CLASS_KEY);
-      if (
-        saved === 'ALL' ||
-        saved === 'D25A' ||
-        saved === 'D25B' ||
-        saved === 'D25C' ||
-        saved === 'D25D'
-      ) {
+      if (saved === 'ALL' || isValidScheduleClassCode(saved)) {
         return saved;
       }
       return 'ALL';

@@ -8,15 +8,21 @@ export type NavSection =
   | 'profile';
 
 export {
+  getCohortForClass,
   HK2_HOLIDAYS,
   HK2_SCHEDULE_EVENTS,
+  isValidScheduleClassCode,
   SCHEDULE_CLASS_META,
+  SCHEDULE_CLASS_ORDER,
+  SCHEDULE_COHORTS,
 } from './hk2ScheduleData';
 export type {
   ClassTrackMeta,
+  CohortMeta,
   Hk2Holiday,
   Hk2ScheduleEvent,
   ScheduleClassCode,
+  ScheduleCohortCode,
   ScheduleEventKind,
 } from './hk2ScheduleData';
 
@@ -1819,6 +1825,22 @@ export const DEADLINES: DeadlineTask[] = [
 // Thông báo các thay đổi chính trên ứng dụng — hiển thị tự động trong 7 ngày
 export const APP_UPDATES: AppUpdateItem[] = [
   {
+    id: 'upd-quy-dinh-hoc-phan-ly-thuyet-20261207',
+    title: 'Lưu ý từ Phòng KH-ĐT-ĐN: Quy định học phần lý thuyết (K2025 trở về trước & K2026+)',
+    category: 'Cẩm nang & Thông báo',
+    updatedAt: '2026-12-07T11:05:00+07:00',
+    ttlDays: 7,
+    summary:
+      'Nhắc lại điều kiện dự thi cuối kỳ (vắng thi giữa kỳ không lý do chính đáng / vắng >20% số tiết) cho SV K2025 trở về trước và cơ cấu điểm thành phần khi học ghép/đăng ký học phần khóa K2026 trở đi.',
+    details: [
+      'SV K2025 trở về trước: Vắng thi giữa kỳ không có lý do chính đáng hoặc vắng học >20% số tiết lên lớp sẽ KHÔNG được đánh giá cuối kỳ.',
+      'SV đăng ký học các học phần của khóa K2026 trở đi: tối thiểu 3 điểm thành phần — Kiểm tra thường xuyên (20%), Thi giữa kỳ (25%), Thi cuối kỳ (55%).',
+      'Học phần < 2 tín chỉ (khóa K2026 trở đi): có thể chỉ có 2 điểm đánh giá — Thi giữa kỳ (30%), Thi cuối kỳ (70%).',
+      'Thang điểm 10; phương pháp, hình thức và trọng số chi tiết xem tại đề cương chi tiết trên trang e-learning.',
+    ],
+    target: { section: 'handbook', handbookTab: 'exam', label: 'Xem mục Khảo thí & Quy định' },
+  },
+  {
     id: 'upd-drl-hk1-2026-2027',
     title: 'Đợt chấm Điểm rèn luyện HK1 (27/11 – 29/11/2026)',
     category: 'Cẩm nang & Thông báo',
@@ -1882,6 +1904,36 @@ export const APP_UPDATES: AppUpdateItem[] = [
 ];
 
 export const SCHOOL_NOTICES: SchoolNoticeItem[] = [
+  {
+    id: 'notice-quy-dinh-danh-gia-hoc-phan-ly-thuyet',
+    title: 'Phòng KH-ĐT-ĐN nhắc lại quy định học phần lý thuyết (SV từ K2025 trở về trước & học phần K2026+)',
+    category: 'Học vụ & ĐKHP',
+    dateLabel: 'Cập nhật 07/12/2026 · Phòng KH-ĐT-ĐN',
+    audience: 'Sinh viên các khóa từ K2025 trở về trước (và khi đăng ký học phần khóa K2026 trở đi)',
+    summary:
+      'Quy định điều kiện đánh giá cuối kỳ các học phần lý thuyết (vắng thi giữa kỳ / vắng >20% số tiết) và cơ cấu trọng số điểm thành phần đối với các học phần của khóa K2026 trở đi.',
+    details: [
+      'Đối với sinh viên các khóa từ K2025 trở về trước — Quy định của các học phần lý thuyết:',
+      '• Sinh viên vắng thi giữa kỳ không có lý do chính đáng sẽ không được đánh giá cuối kỳ.',
+      '• Sinh viên vắng học >20% số tiết lên lớp thì không được đánh giá cuối kỳ.',
+      'Đối với sinh viên đăng ký học các học phần của khóa K2026 trở đi:',
+      '• Sinh viên được đánh giá qua tối thiểu ba điểm thành phần, bao gồm: điểm kiểm tra thường xuyên (trọng số 20%); điểm thi giữa kỳ (trọng số 25%); điểm thi cuối kỳ (trọng số 55%).',
+      '• Đối với các học phần có khối lượng học tập nhỏ hơn 2 tín chỉ có thể chỉ có hai điểm đánh giá, bao gồm: điểm thi giữa kỳ (trọng số 30%); điểm thi cuối kỳ (trọng số 70%).',
+      'Các điểm thành phần được đánh giá theo thang điểm 10. Phương pháp đánh giá, hình thức đánh giá, trọng số của mỗi điểm thành phần được quy định trong đề cương chi tiết của mỗi học phần. Sinh viên tham khảo đề cương chi tiết tại trang e-learning.',
+    ],
+    links: [
+      {
+        label: 'Trang E-learning ĐHYD TP.HCM',
+        url: 'https://elearning.ump.edu.vn',
+        kind: 'external',
+      },
+      {
+        label: 'Cổng thông tin Sinh viên (sv.ump.edu.vn)',
+        url: 'https://sv.ump.edu.vn',
+        kind: 'external',
+      },
+    ],
+  },
   {
     id: 'notice-kham-suc-khoe-2026-2027',
     title: 'Thông báo 5470/TB-ĐHYD & Số hồ sơ khám sức khỏe Trường Dược (2026–2027)',
@@ -2463,6 +2515,15 @@ export const SEARCH_INDEX: SearchIndexItem[] = [
     category: 'Thủ tục' as const,
     subtitle: 'Nộp tại sảnh tầng trệt tòa hành chính (cạnh vườn dược liệu, Phòng KH-ĐT-ĐN)',
     keywords: 'phúc khảo điểm thi khảo thí đơn xin phòng kh-đt-đn 7 ngày biểu mẫu',
+    target: { section: 'handbook', handbookTab: 'exam' },
+  },
+  {
+    id: 'proc-quy-dinh-hoc-phan-ly-thuyet',
+    title: 'Quy định đánh giá học phần lý thuyết (K2025 trở về trước & K2026+)',
+    category: 'Thủ tục' as const,
+    subtitle: 'Vắng giữa kỳ / >20% số tiết không đánh giá cuối kỳ · Trọng số K2026+ (20/25/55% & 30/70%)',
+    keywords:
+      'k2025 k2026 học phần lý thuyết vắng thi giữa kỳ vắng học 20% số tiết đánh giá cuối kỳ điểm thành phần trọng số kiểm tra thường xuyên 20% 25% 55% 30% 70% dưới 2 tín chỉ thang điểm 10 đề cương chi tiết e-learning phòng kh-đt-đn',
     target: { section: 'handbook', handbookTab: 'exam' },
   },
   {

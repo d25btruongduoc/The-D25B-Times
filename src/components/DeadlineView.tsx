@@ -13,16 +13,19 @@ import {
 } from 'lucide-react';
 import {
   DEADLINES,
-  DeadlineTask,
   getActiveDeadlines,
   getCalendarDaysRemaining,
+  getCohortForClass,
   HandbookTab,
   HK2_HOLIDAYS,
   HK2_SCHEDULE_EVENTS,
   Hk2ScheduleEvent,
   NavSection,
   SCHEDULE_CLASS_META,
+  SCHEDULE_CLASS_ORDER,
+  SCHEDULE_COHORTS,
   ScheduleClassCode,
+  ScheduleCohortCode,
 } from '../data/d25bData';
 import { useAppUpdates } from '../services/githubUpdatesService';
 import { HoverPreviewCard } from './HoverMiniPreview';
@@ -38,32 +41,62 @@ interface DeadlineViewProps {
   ) => void;
 }
 
-
-const CLASS_FILTERS: ('ALL' | ScheduleClassCode)[] = [
-  'ALL',
-  'D25A',
-  'D25B',
-  'D25C',
-  'D25D',
-];
-
-const CLASS_ORDER: ScheduleClassCode[] = ['D25A', 'D25B', 'D25C', 'D25D'];
-
-const CLASS_BADGE_STYLES: Record<
-  ScheduleClassCode,
+const COHORT_BADGE_STYLES: Record<
+  ScheduleCohortCode,
   { badge: string; border: string; dot: string; text: string }
+> = {
+  D26: {
+    badge: 'bg-emerald-400/15 text-emerald-300 border-emerald-400/40',
+    border: 'border-emerald-500/30',
+    dot: 'bg-emerald-400',
+    text: 'text-emerald-300',
+  },
+  D25: {
+    badge: 'bg-cyan-400/15 text-cyan-300 border-cyan-400/40',
+    border: 'border-cyan-500/35',
+    dot: 'bg-cyan-400',
+    text: 'text-cyan-300',
+  },
+  D24: {
+    badge: 'bg-violet-400/15 text-violet-300 border-violet-400/40',
+    border: 'border-violet-500/30',
+    dot: 'bg-violet-400',
+    text: 'text-violet-300',
+  },
+  D23: {
+    badge: 'bg-amber-400/15 text-amber-300 border-amber-400/40',
+    border: 'border-amber-500/30',
+    dot: 'bg-amber-400',
+    text: 'text-amber-300',
+  },
+  D22: {
+    badge: 'bg-rose-400/15 text-rose-300 border-rose-400/40',
+    border: 'border-rose-500/30',
+    dot: 'bg-rose-400',
+    text: 'text-rose-300',
+  },
+  HD: {
+    badge: 'bg-sky-400/15 text-sky-300 border-sky-400/40',
+    border: 'border-sky-500/30',
+    dot: 'bg-sky-400',
+    text: 'text-sky-300',
+  },
+  CNDP: {
+    badge: 'bg-fuchsia-400/15 text-fuchsia-300 border-fuchsia-400/40',
+    border: 'border-fuchsia-500/30',
+    dot: 'bg-fuchsia-400',
+    text: 'text-fuchsia-300',
+  },
+};
+
+const CLASS_STYLE_OVERRIDES: Partial<
+  Record<ScheduleClassCode, { badge: string; border: string; dot: string; text: string }>
 > = {
   D25A: {
     badge: 'bg-sky-400/15 text-sky-300 border-sky-400/40',
     border: 'border-sky-500/30',
     dot: 'bg-sky-400',
     text: 'text-sky-300',
-  },
-  D25B: {
-    badge: 'bg-cyan-400/15 text-cyan-300 border-cyan-400/40',
-    border: 'border-cyan-500/35',
-    dot: 'bg-cyan-400',
-    text: 'text-cyan-300',
   },
   D25C: {
     badge: 'bg-violet-400/15 text-violet-300 border-violet-400/40',
@@ -78,6 +111,10 @@ const CLASS_BADGE_STYLES: Record<
     text: 'text-fuchsia-300',
   },
 };
+
+function getClassBadgeStyle(code: ScheduleClassCode) {
+  return CLASS_STYLE_OVERRIDES[code] ?? COHORT_BADGE_STYLES[getCohortForClass(code)];
+}
 
 const KIND_BADGE: Record<
   Hk2ScheduleEvent['kind'],
@@ -96,7 +133,7 @@ const KIND_BADGE: Record<
     style: 'bg-rose-400/15 text-rose-300 border-rose-400/35',
   },
   makeup: {
-    label: 'Bù Tết DL / Đổi phòng',
+    label: 'Bù / Điều chỉnh',
     style: 'bg-amber-400/15 text-amber-300 border-amber-400/35',
   },
 };
@@ -161,10 +198,42 @@ export function DeadlineView({
     preferredClass ?? 'ALL'
   );
   const classFilter = preferredClass ?? localClassFilter;
+  const [cohortScope, setCohortScope] = useState<ScheduleCohortCode | null>(() =>
+    classFilter !== 'ALL' ? getCohortForClass(classFilter) : null
+  );
+
+  useEffect(() => {
+    if (classFilter !== 'ALL') {
+      setCohortScope(getCohortForClass(classFilter));
+    }
+  }, [classFilter]);
+
+  const activeCohortMeta = useMemo(
+    () => SCHEDULE_COHORTS.find((c) => c.code === cohortScope) ?? null,
+    [cohortScope]
+  );
+
   const setClassFilter = (next: 'ALL' | ScheduleClassCode) => {
     setLocalClassFilter(next);
     onChangePreferredClass?.(next);
   };
+
+  const handleSelectAll = () => {
+    setCohortScope(null);
+    setClassFilter('ALL');
+  };
+
+  const handleSelectCohort = (code: ScheduleCohortCode) => {
+    const meta = SCHEDULE_COHORTS.find((c) => c.code === code);
+    if (!meta) return;
+    setCohortScope(code);
+    if (meta.classes.length === 1) {
+      setClassFilter(meta.classes[0]);
+    } else {
+      setClassFilter('ALL');
+    }
+  };
+
   const [calendarInspectorTab, setCalendarInspectorTab] = useState<'day' | 'special'>('day');
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [calendarMonth, setCalendarMonth] = useState<Date>(
@@ -200,11 +269,17 @@ export function DeadlineView({
     )[0];
   }, [activeDeadlines]);
 
-  // Schedule lookup maps (filtered by selected class or ALL 4 classes)
+  // Schedule lookup maps (filtered by selected class, active cohort, or ALL 21 classes)
   const visibleScheduleEvents = useMemo(() => {
-    if (classFilter === 'ALL') return HK2_SCHEDULE_EVENTS;
-    return HK2_SCHEDULE_EVENTS.filter((e) => e.classCode === classFilter);
-  }, [classFilter]);
+    if (classFilter !== 'ALL') {
+      return HK2_SCHEDULE_EVENTS.filter((e) => e.classCode === classFilter);
+    }
+    if (activeCohortMeta) {
+      const allowed = new Set(activeCohortMeta.classes);
+      return HK2_SCHEDULE_EVENTS.filter((e) => allowed.has(e.classCode));
+    }
+    return HK2_SCHEDULE_EVENTS;
+  }, [classFilter, activeCohortMeta]);
 
   const scheduleByDateMap = useMemo(() => {
     const map = new Map<string, Hk2ScheduleEvent[]>();
@@ -224,14 +299,9 @@ export function DeadlineView({
     return map;
   }, []);
 
-  // Today's quick summary for the compact collapsed calendar toggle bar
-  const todayAllEvents = useMemo(
-    () => HK2_SCHEDULE_EVENTS.filter((e) => e.date === todayKey),
-    [todayKey]
-  );
   const todayHolidayLabel = holidayMap.get(todayKey);
 
-  // Events on the currently inspected calendar date, grouped clearly by each of the 4 classes
+  // Events on the currently inspected calendar date, grouped clearly by class (Sáng before Chiều)
   const focusedDayEvents = useMemo(
     () => scheduleByDateMap.get(focusedDateKey) ?? [],
     [scheduleByDateMap, focusedDateKey]
@@ -239,8 +309,10 @@ export function DeadlineView({
 
   const focusedDayEventsByClass = useMemo(() => {
     const groups: { classCode: ScheduleClassCode; items: Hk2ScheduleEvent[] }[] = [];
-    for (const code of CLASS_ORDER) {
-      const items = focusedDayEvents.filter((e) => e.classCode === code);
+    for (const code of SCHEDULE_CLASS_ORDER) {
+      const items = focusedDayEvents
+        .filter((e) => e.classCode === code)
+        .sort((a, b) => (a.session === b.session ? 0 : a.session === 'Sáng' ? -1 : 1));
       if (items.length > 0) groups.push({ classCode: code, items });
     }
     return groups;
@@ -404,25 +476,71 @@ export function DeadlineView({
               )}
             </div>
 
-            {/* Compact Class Filter Chips */}
-            <div className="flex flex-wrap items-center gap-1">
-              {CLASS_FILTERS.map((code) => {
-                const active = classFilter === code;
-                return (
+            {/* Compact 2-Step Class Lookup (Cohort -> Specific Class) */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={handleSelectAll}
+                  className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors cursor-pointer whitespace-nowrap ${
+                    classFilter === 'ALL' && !cohortScope
+                      ? 'bg-cyan-400 text-slate-950 border-cyan-400 font-semibold'
+                      : 'bg-[#0B1120] text-slate-300 border-slate-700 hover:border-cyan-400/50'
+                  }`}
+                >
+                  Tất cả
+                </button>
+                {SCHEDULE_COHORTS.map((cohort) => {
+                  const isCohortActive = cohortScope === cohort.code;
+                  return (
+                    <button
+                      key={cohort.code}
+                      type="button"
+                      onClick={() => handleSelectCohort(cohort.code)}
+                      className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors cursor-pointer whitespace-nowrap ${
+                        isCohortActive
+                          ? 'bg-cyan-400 text-slate-950 border-cyan-400 font-semibold'
+                          : 'bg-[#0B1120] text-slate-300 border-slate-700 hover:border-cyan-400/50'
+                      }`}
+                    >
+                      {cohort.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {activeCohortMeta && activeCohortMeta.classes.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1 p-1.5 rounded-lg bg-[#0B1120] border border-cyan-500/25">
                   <button
-                    key={code}
                     type="button"
-                    onClick={() => setClassFilter(code)}
-                    className={`px-2 py-1 text-[11px] font-medium rounded border transition-colors cursor-pointer whitespace-nowrap ${
-                      active
-                        ? 'bg-cyan-400 text-slate-950 border-cyan-400 font-semibold'
-                        : 'bg-[#0B1120] text-slate-300 border-slate-700 hover:border-cyan-400/50'
+                    onClick={() => setClassFilter('ALL')}
+                    className={`px-2 py-0.5 text-[11px] font-medium rounded border transition-colors cursor-pointer whitespace-nowrap ${
+                      classFilter === 'ALL'
+                        ? 'bg-cyan-400/20 text-cyan-200 border-cyan-400/50 font-semibold'
+                        : 'bg-[#0E1525] text-slate-400 border-slate-800 hover:text-slate-200'
                     }`}
                   >
-                    {code === 'ALL' ? '4 lớp' : SCHEDULE_CLASS_META[code].shortLabel}
+                    Cả {activeCohortMeta.shortLabel}
                   </button>
-                );
-              })}
+                  {activeCohortMeta.classes.map((clsCode) => {
+                    const active = classFilter === clsCode;
+                    return (
+                      <button
+                        key={clsCode}
+                        type="button"
+                        onClick={() => setClassFilter(clsCode)}
+                        className={`px-2 py-0.5 text-[11px] font-medium rounded border transition-colors cursor-pointer whitespace-nowrap ${
+                          active
+                            ? 'bg-cyan-400 text-slate-950 border-cyan-400 font-semibold'
+                            : 'bg-[#0E1525] text-slate-300 border-slate-700 hover:border-cyan-400/50'
+                        }`}
+                      >
+                        {SCHEDULE_CLASS_META[clsCode].shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Month Navigation */}
@@ -652,10 +770,10 @@ export function DeadlineView({
                 )}
 
                 {focusedDayEventsByClass.length > 0 ? (
-                  <div className="space-y-2.5 max-h-72 overflow-y-auto pr-0.5">
+                  <div className="space-y-2.5 max-h-96 overflow-y-auto pr-0.5">
                     {focusedDayEventsByClass.map((group) => {
                       const meta = SCHEDULE_CLASS_META[group.classCode];
-                      const style = CLASS_BADGE_STYLES[group.classCode];
+                      const style = getClassBadgeStyle(group.classCode);
                       return (
                         <div
                           key={group.classCode}
@@ -709,9 +827,11 @@ export function DeadlineView({
                     <div className="p-3 rounded-lg bg-[#0B1120] border border-slate-800 text-xs text-slate-400">
                       Không có buổi học/thi nào trong file TKB HK2 cho{' '}
                       <strong className="text-slate-200">
-                        {classFilter === 'ALL'
-                          ? '4 lớp'
-                          : SCHEDULE_CLASS_META[classFilter].shortLabel}
+                        {classFilter !== 'ALL'
+                          ? SCHEDULE_CLASS_META[classFilter].shortLabel
+                          : activeCohortMeta
+                            ? activeCohortMeta.label
+                            : 'tất cả 21 lớp'}
                       </strong>{' '}
                       vào ngày này.
                     </div>
@@ -745,10 +865,10 @@ export function DeadlineView({
                 )}
               </div>
             ) : (
-              <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
+              <div className="space-y-2 max-h-96 overflow-y-auto pr-0.5">
                 {upcomingSpecialEvents.length > 0 ? (
                   upcomingSpecialEvents.map((ev, idx) => {
-                    const style = CLASS_BADGE_STYLES[ev.classCode];
+                    const style = getClassBadgeStyle(ev.classCode);
                     return (
                       <button
                         key={`${ev.date}-${ev.classCode}-${idx}`}
@@ -776,9 +896,11 @@ export function DeadlineView({
                         </p>
                         <p className="text-xs font-bold text-slate-100 leading-snug">
                           {ev.subject}{' '}
-                          <span className="font-normal text-[11px] text-slate-400">
-                            ({ev.detail})
-                          </span>
+                          {ev.detail && (
+                            <span className="font-normal text-[11px] text-slate-400">
+                              ({ev.detail})
+                            </span>
+                          )}
                         </p>
                       </button>
                     );

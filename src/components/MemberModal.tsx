@@ -886,7 +886,7 @@ export function MemberModal({
                   </div>
                   <div className="p-2.5 rounded-lg bg-[#131C31] border border-slate-800">
                     <p className="text-lg font-bold font-mono text-cyan-300">
-                      {preferredClass === 'ALL' ? '4 lớp' : preferredClass}
+                      {preferredClass === 'ALL' ? 'Tất cả lớp' : preferredClass}
                     </p>
                     <p className="text-[11px] text-slate-400">Bộ lọc lịch HK2</p>
                   </div>

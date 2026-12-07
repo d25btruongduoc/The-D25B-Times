@@ -80,6 +80,8 @@ const CAMPUS_RULES = {
     'BHYT 9 tháng (01/04/2026-31/12/2026), hạn 16h00 20/03/2026, mức đóng 473.850đ. Form https://forms.office.com/r/KMcXuG6ytD. CK Vietcombank 0511000099999 (CN Sài Thành) hoặc Vietinbank 112000093351 (CN 5), cú pháp: BHYT MSSV HO VA TEN.',
   examRegrading:
     'Phúc khảo trong vòng 7 ngày từ ngày công bố điểm. Nộp đơn trực tiếp Phòng KH-ĐT-ĐN (sảnh tầng trệt tòa hành chính, cạnh Vườn Dược Liệu).',
+  theoryCourseAssessment:
+    'Phòng KH-ĐT-ĐN nhắc lại cho SV các khóa từ K2025 trở về trước về học phần lý thuyết: (1) Vắng thi giữa kỳ không có lý do chính đáng sẽ không được đánh giá cuối kỳ; (2) Vắng học >20% số tiết lên lớp thì không được đánh giá cuối kỳ. Ngoài ra, SV đăng ký học các học phần của khóa K2026 trở đi: đánh giá qua tối thiểu 3 điểm thành phần gồm Kiểm tra thường xuyên (20%), Thi giữa kỳ (25%), Thi cuối kỳ (55%); học phần <2 tín chỉ có thể chỉ có 2 điểm đánh giá gồm Thi giữa kỳ (30%) và Thi cuối kỳ (70%). Thang điểm 10; phương pháp, hình thức, trọng số quy định trong đề cương chi tiết trên e-learning.',
   hpt1Report:
     'Báo cáo TH HPT1 viết tay 100%, ghép 1 PDF nộp OneDrive + Form trong 24h. Tên file: THHPT1_D25_Nhóm_Mã bài_STT_Họ Tên_MSSV.',
   ptn2Rules:
@@ -139,6 +141,7 @@ const CAMPUS_RULE_TITLES: Record<keyof typeof CAMPUS_RULES, string> = {
   blouseAndLab: 'Áo Blouse & phòng thí nghiệm',
   bhyt: 'Bảo hiểm y tế (BHYT)',
   examRegrading: 'Phúc khảo',
+  theoryCourseAssessment: 'Quy định đánh giá học phần lý thuyết (K2025 trở về trước & K2026+)',
   hpt1Report: 'Báo cáo thực hành Hóa Phân Tích 1',
   ptn2Rules: 'Quy định PTN 2 (Hóa Lý Dược)',
 };
