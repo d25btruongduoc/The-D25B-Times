@@ -18,7 +18,7 @@ export function PdfReportToolModal({
   isOpen,
   onClose,
   defaultMon = 'THHPT2',
-  courseTitle = 'Thực hành Hóa Phân Tích 2 (THHPT2)',
+  courseTitle = 'Thực Hành - Hoá Phân Tích 2 (THHPT2)',
 }: PdfReportToolModalProps) {
   const toolUrl = getPtknToolUrl(defaultMon);
 
@@ -68,7 +68,7 @@ export function PdfReportToolModal({
                   id="ptkn-modal-title"
                   className="font-heading text-sm sm:text-base font-bold text-slate-50 truncate"
                 >
-                  PTKN – Tạo file PDF bài BC
+                  Tạo file PDF bài báo cáo TT HPT &amp; KN
                 </h3>
                 <span className="hidden sm:inline-block px-2 py-0.5 text-[10px] font-mono font-semibold bg-cyan-400/15 text-cyan-300 border border-cyan-400/35 rounded shrink-0">
                   {defaultMon}
@@ -76,7 +76,11 @@ export function PdfReportToolModal({
               </div>
               <p className="text-[11px] text-slate-400 truncate flex items-center gap-1.5">
                 <ShieldCheck className="w-3 h-3 text-emerald-400 shrink-0" />
-                <span>{courseTitle} · Xử lý trực tiếp trên thiết bị</span>
+                <span className="italic font-semibold text-amber-300">
+                  Powered by DaraNox - The D25B Times
+                </span>
+                <span className="text-slate-600" aria-hidden="true">·</span>
+                <span className="truncate">{courseTitle}</span>
               </p>
             </div>
           </div>

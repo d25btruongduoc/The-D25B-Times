@@ -5,10 +5,29 @@ export interface PreviewInfo {
   kindLabel: string;
 }
 
+export function resolveAssetUrl(rawUrl: string): string {
+  if (/^(https?:|mailto:|tel:|data:|blob:)/i.test(rawUrl)) return rawUrl;
+  const base =
+    typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL
+      ? import.meta.env.BASE_URL
+      : '/';
+  const cleanBase = base.endsWith('/') ? base : `${base}/`;
+  return `${cleanBase}${rawUrl.replace(/^\.?\//, '')}`;
+}
+
 export function getPreviewInfo(
   rawUrl: string,
   folderMode: 'list' | 'grid' = 'list'
 ): PreviewInfo | null {
+  if (!/^https?:/i.test(rawUrl) && rawUrl.toLowerCase().endsWith('.pdf')) {
+    return {
+      embedUrl: resolveAssetUrl(rawUrl),
+      isFolder: false,
+      isVideo: false,
+      kindLabel: 'Tài liệu PDF',
+    };
+  }
+
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:') return null;

@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { CONTACTS, COURSES, CourseItem, ResourceLink } from '../data/d25bData';
-import { getPreviewInfo } from '../utils/previewUtils';
+import { getPreviewInfo, resolveAssetUrl } from '../utils/previewUtils';
 import { HoverPreviewCard } from './HoverMiniPreview';
 import { getPtknToolUrl, PdfReportToolModal } from './PdfReportToolModal';
 import { ReportQrGrid } from './ReportQrGrid';
@@ -63,6 +63,266 @@ const PTN2_STEPS = [
   'Xem xét việc sử dụng hóa chất, dụng cụ phù hợp cho từng thí nghiệm',
   'Nêu được các ứng dụng từ nội dung của bài thực tập trong ngành Dược',
 ];
+
+const HPT2_RUBRIC_PDF =
+  'assets/aistudio/BA_NG_QUY__I_NH__IE__M_TRU___CU__THE___BA_O_CA_O_TT_HPT2_353ef8b9.pdf';
+
+const HPT2_DEDUCTION_ROWS: {
+  stt: number;
+  error: string;
+  penalty: string;
+  note: string;
+  severity?: 'high' | 'medium' | 'none';
+}[] = [
+  {
+    stt: 1,
+    error: 'Thiếu đơn vị (nồng độ, khối lượng, thể tích, thời gian, …)',
+    penalty: '0,25 đ/lỗi (tối đa 0,5 đ)',
+    note: '',
+  },
+  {
+    stt: 2,
+    error: 'Sai số chữ số lẻ sau dấu phẩy / không đúng số chữ số có nghĩa',
+    penalty: '0,25 đ/lỗi (tối đa 0,5 đ)',
+    note: 'Thông thường KQ cuối cùng lấy 4 chữ số lẻ sau dấu phẩy',
+  },
+  {
+    stt: 3,
+    error: 'Thiếu thông số đo (tmax, λmax, độ hấp thụ không ghi ở bước sóng nào, …)',
+    penalty: '1 đ/lỗi (tối đa 1,0 đ)',
+    note: '',
+    severity: 'medium',
+  },
+  {
+    stt: 4,
+    error: 'Phương trình hồi quy không nêu rõ thông số nào tuyến tính với thông số nào',
+    penalty: '0,5 đ/lỗi (tối đa 1,0 đ)',
+    note: '',
+  },
+  {
+    stt: 5,
+    error: 'Đồ thị thiếu tên',
+    penalty: '1 đ/lỗi',
+    note: '',
+    severity: 'medium',
+  },
+  {
+    stt: 6,
+    error: 'Đồ thị thiếu đại lượng / đơn vị các trục đo, thiếu chú thích, …',
+    penalty: '0,25 đ/lỗi (tối đa 0,5 đ)',
+    note: '',
+  },
+  {
+    stt: 7,
+    error: 'Thiếu nhân độ pha loãng (D) trong công thức / tính toán',
+    penalty: '2,0 đ',
+    note: 'Lỗi nghiêm trọng vì sai kết quả',
+    severity: 'high',
+  },
+  {
+    stt: 8,
+    error: 'Không ghi số của dung dịch X định lượng (khi bài yêu cầu ghi số mẫu thử)',
+    penalty: '1,0 đ',
+    note: 'Tùy bài; thầy cô chấm kết quả của dung dịch cho điểm cao nhất rồi trừ điểm',
+    severity: 'medium',
+  },
+  {
+    stt: 9,
+    error: 'Xin thêm dung dịch định lượng X',
+    penalty: 'Không trừ điểm',
+    note: 'Bài thực tập không trừ điểm, bài thi sẽ có thang điểm riêng',
+    severity: 'none',
+  },
+  {
+    stt: 10,
+    error: 'Trình bày cẩu thả, gạch xóa, không đúng form',
+    penalty: '0,25–0,5 đ',
+    note: 'Tuỳ mức độ thầy cô trừ điểm phù hợp',
+  },
+  {
+    stt: 11,
+    error:
+      'Thiếu sắc ký đồ / phổ / hình ảnh minh họa theo yêu cầu; Không vẽ sơ đồ khối thiết bị (bài yêu cầu)',
+    penalty: '1,0 đ',
+    note: 'Tùy bài',
+    severity: 'medium',
+  },
+  {
+    stt: 12,
+    error: 'Không vẽ đồ thị',
+    penalty: '1,0 đ',
+    note: 'Tùy bài',
+    severity: 'medium',
+  },
+  {
+    stt: 13,
+    error: 'Không có giá trị R',
+    penalty: '1,0 đ',
+    note: 'Tùy bài',
+    severity: 'medium',
+  },
+  {
+    stt: 14,
+    error: 'Không có chữ ký GV',
+    penalty: '1,0 đ',
+    note: 'GV kiểm tra lại SV có đi học, nếu có đi học thì trừ điểm',
+    severity: 'medium',
+  },
+  {
+    stt: 15,
+    error: 'Thiếu khối lượng cân',
+    penalty: '0,5 đ',
+    note: 'Đối với các bài có KL cân mẫu thử',
+  },
+];
+
+const HPT2_R_SCALE_ROWS: {
+  range: string;
+  adjustment: string;
+  tone: 'ok' | 'warn' | 'bad' | 'severe';
+}[] = [
+  { range: 'R ≥ 0,998', adjustment: 'Giữ nguyên điểm', tone: 'ok' },
+  { range: '0,995 ≤ R < 0,998', adjustment: '- 1 đ', tone: 'warn' },
+  { range: '0,990 ≤ R < 0,995', adjustment: '- 2 đ', tone: 'bad' },
+  { range: 'R < 0,990', adjustment: '- 3 đ', tone: 'severe' },
+];
+
+function Hpt2DeductionRubricSection() {
+  const pdfHref = resolveAssetUrl(HPT2_RUBRIC_PDF);
+
+  return (
+    <div className="space-y-5">
+      {/* Table 1: Bảng quy định điểm trừ cụ thể báo cáo TT HPT2 */}
+      <div className="bg-[#0B1120] border border-slate-800 rounded-xl overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 bg-[#070B14] border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-mono uppercase tracking-widest text-cyan-400">
+              Quy chuẩn chấm báo cáo TT HPT2
+            </p>
+            <h3 className="font-heading text-base sm:text-lg font-bold text-slate-50">
+              Bảng quy định điểm trừ cụ thể báo cáo TT HPT2
+            </h3>
+          </div>
+          <a
+            href={pdfHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-medium text-cyan-300 hover:text-white bg-[#0E1525] border border-cyan-500/35 hover:border-cyan-400 rounded-lg transition-colors"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Mở bản PDF gốc</span>
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead className="bg-[#070B14]/70 border-b border-slate-800 text-[11px] font-mono uppercase tracking-wider text-slate-400">
+              <tr>
+                <th scope="col" className="py-2.5 pl-4 pr-2 w-12">
+                  STT
+                </th>
+                <th scope="col" className="py-2.5 px-3">
+                  Lỗi
+                </th>
+                <th scope="col" className="py-2.5 px-3 whitespace-nowrap">
+                  Mức trừ gợi ý
+                </th>
+                <th scope="col" className="py-2.5 pl-3 pr-4">
+                  Ghi chú
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80">
+              {HPT2_DEDUCTION_ROWS.map((row) => {
+                const badgeClass =
+                  row.severity === 'high'
+                    ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
+                    : row.severity === 'medium'
+                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                      : row.severity === 'none'
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                        : 'bg-slate-800/80 text-slate-200 border-slate-700';
+
+                return (
+                  <tr key={row.stt} className="hover:bg-[#131C31]/70 transition-colors">
+                    <td className="py-2.5 pl-4 pr-2 font-mono text-xs text-cyan-400 align-top">
+                      {String(row.stt).padStart(2, '0')}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-100 align-top leading-relaxed">
+                      {row.error}
+                    </td>
+                    <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                      <span
+                        className={`inline-block px-2 py-0.5 text-xs font-mono font-semibold border rounded ${badgeClass}`}
+                      >
+                        {row.penalty}
+                      </span>
+                    </td>
+                    <td className="py-2.5 pl-3 pr-4 text-slate-300 align-top leading-relaxed">
+                      {row.note || <span className="text-slate-600">—</span>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Table 2: Thang điểm cộng/trừ theo hệ số tương quan R² */}
+      <div className="bg-[#0B1120] border border-slate-800 rounded-xl overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 bg-[#070B14] border-b border-slate-800">
+          <h3 className="font-heading text-base font-bold text-slate-50">
+            Thang điểm cộng/trừ theo hệ số tương quan R²
+          </h3>
+          <p className="mt-1 text-xs text-amber-300 leading-relaxed">
+            Thông thường: (Thầy cô chấm trên <strong className="font-semibold">R</strong>, không phải R²). Trường hợp Thầy Cô thử bài có quy định khác vui lòng ghi rõ trong thang điểm chấm bài.
+          </p>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs sm:text-sm">
+            <thead className="bg-[#070B14]/70 border-b border-slate-800 text-[11px] font-mono uppercase tracking-wider text-slate-400">
+              <tr>
+                <th scope="col" className="py-2.5 pl-4 pr-3">
+                  Hệ số R
+                </th>
+                <th scope="col" className="py-2.5 pl-3 pr-4">
+                  Điểm trừ gợi ý
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80">
+              {HPT2_R_SCALE_ROWS.map((row) => {
+                const adjClass =
+                  row.tone === 'ok'
+                    ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/40'
+                    : row.tone === 'warn'
+                      ? 'text-amber-300 bg-amber-500/15 border-amber-500/40'
+                      : 'text-rose-300 bg-rose-500/15 border-rose-500/40';
+                return (
+                  <tr key={row.range} className="hover:bg-[#131C31]/70 transition-colors">
+                    <td className="py-2.5 pl-4 pr-3 font-mono font-semibold text-slate-100">
+                      {row.range}
+                    </td>
+                    <td className="py-2.5 pl-3 pr-4">
+                      <span
+                        className={`inline-block px-2.5 py-0.5 text-xs font-mono font-semibold border rounded ${adjClass}`}
+                      >
+                        {row.adjustment}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function getLinkMeta(kind?: ResourceLink['kind']) {
   switch (kind) {
@@ -612,53 +872,58 @@ export function StudyView({
             <h2 className="mt-3.5 font-heading text-2xl sm:text-3xl font-bold text-slate-50 leading-tight">
               {activeCourse.name}
             </h2>
-
-            <p className="mt-2.5 text-sm sm:text-base text-slate-300 leading-relaxed">
-              {activeCourse.summary}
-            </p>
           </div>
 
-          {/* Highlighted In-Page Launcher for PTKN PDF Report Builder */}
-          {activeCourse.specialTool === 'ptkn-pdf-builder' && (
-            <div className="relative overflow-hidden rounded-xl border-2 border-cyan-400/65 bg-gradient-to-br from-[#0F272D] via-[#0C1928] to-[#0B1120] p-4 sm:p-5 shadow-[0_0_28px_rgba(34,211,238,0.14)]">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="space-y-2 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-mono font-bold uppercase tracking-wider bg-cyan-400 text-slate-950 rounded">
-                      <Sparkles className="w-3 h-3" />
-                      <span>Công cụ nổi bật · THHPT2</span>
-                    </span>
+          {/* Highlighted In-Page Launcher for PDF Report Builder (TT Hóa Phân Tích 1 & 2) */}
+          {(activeCourse.specialTool === 'ptkn-pdf-builder' ||
+            activeCourse.specialTool === 'hpt1-filename') && (() => {
+            const defaultToolMon = activeCourse.id === 'hpt1' ? 'THHPT1' : 'THHPT2';
+            return (
+              <div className="relative overflow-hidden rounded-xl border-2 border-cyan-400/65 bg-gradient-to-br from-[#0F272D] via-[#0C1928] to-[#0B1120] p-4 sm:p-5 shadow-[0_0_28px_rgba(34,211,238,0.14)]">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-2 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-mono font-bold uppercase tracking-wider bg-cyan-400 text-slate-950 rounded">
+                        <Sparkles className="w-3 h-3" />
+                        <span>Công cụ nổi bật · {defaultToolMon}</span>
+                      </span>
+                    </div>
+
+                    <div>
+                      <h3 className="font-heading text-lg sm:text-xl font-bold text-slate-50 flex items-center gap-2">
+                        <FileCheck2 className="w-5 h-5 text-cyan-300 shrink-0" />
+                        <span>Tạo file PDF bài báo cáo TT HPT &amp; KN</span>
+                      </h3>
+                      <p className="mt-1 text-xs italic font-semibold tracking-wide text-amber-300">
+                        Powered by DaraNox - The D25B Times
+                      </p>
+                    </div>
                   </div>
 
-                  <h3 className="font-heading text-lg sm:text-xl font-bold text-slate-50 flex items-center gap-2">
-                    <FileCheck2 className="w-5 h-5 text-cyan-300 shrink-0" />
-                    <span>PTKN – Tạo file PDF bài báo cáo</span>
-                  </h3>
-                </div>
+                  <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-stretch gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setIsPdfToolOpen(true)}
+                      className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl shadow-[0_6px_20px_rgba(34,211,238,0.3)] transition-all cursor-pointer whitespace-nowrap"
+                    >
+                      <FileCheck2 className="w-4 h-4" />
+                      <span>Mở công cụ Tạo PDF (Cửa sổ nổi)</span>
+                    </button>
 
-                <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-stretch gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setIsPdfToolOpen(true)}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl shadow-[0_6px_20px_rgba(34,211,238,0.3)] transition-all cursor-pointer whitespace-nowrap"
-                  >
-                    <FileCheck2 className="w-4 h-4" />
-                    <span>Mở công cụ Tạo PDF (Cửa sổ nổi)</span>
-                  </button>
-
-                  <a
-                    href={getPtknToolUrl('THHPT2')}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-mono font-medium text-cyan-200 hover:text-white bg-[#070B14]/80 hover:bg-[#131C31] border border-cyan-500/35 rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    <span>Hoặc mở toàn màn hình (tab mới)</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
+                    <a
+                      href={getPtknToolUrl(defaultToolMon)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-mono font-medium text-cyan-200 hover:text-white bg-[#070B14]/80 hover:bg-[#131C31] border border-cyan-500/35 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <span>Hoặc mở toàn màn hình (tab mới)</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Priority Lookup: Tài liệu & Liên kết nhanh + Inline Small Preview Window Below */}
           {(() => {
@@ -692,7 +957,7 @@ export function StudyView({
                         return (
                           <a
                             key={link.url + link.label}
-                            href={link.url}
+                            href={resolveAssetUrl(link.url)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="group flex items-center justify-between gap-3 px-4 py-3 bg-[#0B1120] hover:bg-[#131C31] border border-slate-800 hover:border-cyan-400/60 rounded-lg transition-colors"
@@ -762,7 +1027,7 @@ export function StudyView({
                             </button>
 
                             <a
-                              href={link.url}
+                              href={resolveAssetUrl(link.url)}
                               target="_blank"
                               rel="noopener noreferrer"
                               title="Mở trong tab mới"
@@ -822,7 +1087,7 @@ export function StudyView({
                     )}
 
                     <a
-                      href={activePreviewLink.url}
+                      href={resolveAssetUrl(activePreviewLink.url)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono text-cyan-300 hover:text-cyan-200 bg-[#0E1525] border border-slate-800 hover:border-cyan-500/40 rounded transition-colors"
@@ -1001,6 +1266,7 @@ export function StudyView({
 
           {/* Special Interactive Course Utilities */}
           {activeCourse.specialTool === 'hpt1-filename' && <Hpt1FilenameBuilder />}
+          {activeCourse.specialTool === 'ptkn-pdf-builder' && <Hpt2DeductionRubricSection />}
           {activeCourse.specialTool === 'ptn2-checklist' && <Ptn2PrepChecklist />}
           {activeCourse.specialTool === 'chemdraw-notice' && (
             <div className="border border-cyan-500/30 bg-[#0B1120] rounded-xl p-4 text-sm text-slate-300">
@@ -1091,8 +1357,8 @@ export function StudyView({
       <PdfReportToolModal
         isOpen={isPdfToolOpen}
         onClose={() => setIsPdfToolOpen(false)}
-        defaultMon="THHPT2"
-        courseTitle={activeCourse?.name || 'Hóa Phân Tích 2 (THHPT2)'}
+        defaultMon={activeCourse?.id === 'hpt1' ? 'THHPT1' : 'THHPT2'}
+        courseTitle={activeCourse?.name || 'Thực Hành - Hoá Phân Tích 2 (THHPT2)'}
       />
     </div>
   );

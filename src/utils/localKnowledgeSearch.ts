@@ -194,11 +194,19 @@ const TOPIC_RULES: {
   },
   {
     id: 'hpt2-pdf-tool',
-    title: 'Công cụ Tạo file PDF bài báo cáo Thực hành Hóa Phân Tích 2 (THHPT2)',
-    keywords: ['thhpt2', 'hoa phan tich 2', 'hpt2', 'ptkn', 'tao pdf', 'bao cao hpt2', 'kmno4', 'hplc', 'nitrit'],
+    title: 'Công cụ Tạo file PDF bài báo cáo TT HPT & KN',
+    keywords: ['thhpt2', 'thuc hanh hoa phan tich 2', 'hoa phan tich 2', 'hpt2', 'ptkn', 'tao pdf', 'bao cao hpt2', 'kmno4', 'hplc', 'nitrit', 'scan', 'dinh kem pdf', 'daranox'],
     target: { section: 'study', courseId: 'hpt2' },
     answer:
-      '• Học phần **Hóa Phân Tích 2 (THHPT2)** đã tích hợp sẵn công cụ **PTKN – Tạo file PDF bài BC** (mở trong cửa sổ nổi ngay trên trang học phần).\n• Gồm đủ 6 mã bài: `KMnO4`, `Zn`, `Nitrit`, `GC`, `HPLC`, `Fe`.\n• Tự động đặt tên file chuẩn: `THHPT2_{Lớp}_{Mã bài}_N{Nhóm}_{STT}_{MSSV}_{Họ tên}.pdf` và kiểm tra độ sáng/nét/góc nghiêng trước khi xuất PDF.',
+      '• Học phần **Thực Hành - Hoá Phân Tích 2 (THHPT2)** & **HPT1** đã tích hợp công cụ **Tạo file PDF bài báo cáo TT HPT & KN** (mở trong cửa sổ nổi ngay trên trang).\n• Hỗ trợ **tự động scan** khi chọn ảnh có sẵn, **đính kèm/ghép file PDF có sẵn**, cắt gọn, chèn chữ và đặt tên file chuẩn `{Môn}_{Lớp}_{Mã bài}_N{Nhóm}_{STT}_{MSSV}_{Họ tên}.pdf`.',
+  },
+  {
+    id: 'hpt2-rubric',
+    title: 'Bảng quy định điểm trừ báo cáo TT HPT2 & Thang điểm R',
+    keywords: ['diem tru', 'bang quy dinh', 'thang diem', 'he so tuong quan', 'r2', 'do pha loang', 'chu ky gv', 'sai so', 'thhpt2', 'tt hpt2'],
+    target: { section: 'study', courseId: 'hpt2' },
+    answer:
+      '• **Các lỗi trừ điểm nặng trong báo cáo TT HPT2**: Thiếu nhân độ pha loãng D (`-2,0 đ`); thiếu thông số đo / đồ thị thiếu tên / không ghi số dd X / thiếu sắc ký đồ-phổ-sơ đồ khối / không vẽ đồ thị / không có giá trị R / không có chữ ký GV (`-1,0 đ`).\n• **Xin thêm dung dịch định lượng X**: Thực tập **không trừ điểm** (bài thi có thang điểm riêng). KQ cuối thường lấy **4 chữ số lẻ sau dấu phẩy**.\n• **Thang điểm theo R** (thầy cô chấm trên R, không phải R²): `R ≥ 0,998` giữ nguyên; `0,995 ≤ R < 0,998` trừ 1 đ; `0,990 ≤ R < 0,995` trừ 2 đ; `R < 0,990` trừ 3 đ.',
   },
   {
     id: 'ptn2-rules',

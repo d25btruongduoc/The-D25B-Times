@@ -1563,19 +1563,19 @@ export const COURSES: CourseItem[] = [
   // NĂM 2 - HK2
   {
     id: 'hpt2',
-    name: 'Hóa Phân Tích 2 (THHPT2)',
-    shortCode: 'HPT2',
+    name: 'Thực Hành - Hoá Phân Tích 2 (THHPT2)',
+    shortCode: 'THHPT2',
     year: 'year2',
     semester: 'Năm 2 · Học kỳ 2',
     semesterKey: 'y2-hk2',
     category: 'Chuyên ngành Dược',
     summary:
-      'Học phần Thực hành Hóa Phân Tích 2 (THHPT2) dành cho sinh viên Năm 2 – Học kỳ 2: Kho tài liệu Google Drive cùng công cụ PTKN Tạo file PDF bài báo cáo tích hợp ngay trong trang.',
+      'Học phần Thực Hành - Hoá Phân Tích 2 (THHPT2) dành cho sinh viên Năm 2 – Học kỳ 2: Kho tài liệu Google Drive, Bảng quy định điểm trừ báo cáo TT HPT2 & thang điểm hệ số tương quan R, cùng công cụ Tạo file PDF bài báo cáo TT HPT & KN tích hợp ngay trong trang.',
     highlights: [
-      'Tích hợp sẵn công cụ PTKN – Tạo file PDF bài báo cáo (mở trực tiếp trong cửa sổ nổi ngay trên trang)',
-      'Hỗ trợ kiểm tra độ sáng, độ nét, góc nghiêng, cắt sát trang, chèn chữ và ghép thành 1 file PDF duy nhất',
+      'Tích hợp sẵn công cụ Tạo file PDF bài báo cáo TT HPT & KN (mở trực tiếp trong cửa sổ nổi ngay trên trang)',
+      'Đầy đủ Bảng quy định điểm trừ cụ thể báo cáo TT HPT2 (15 lỗi) và Thang điểm trừ theo hệ số tương quan R',
+      'Tự động scan ảnh bài làm khi tải lên, hỗ trợ đính kèm và ghép thêm file PDF có sẵn cùng ảnh chụp',
       'Tên file PDF xuất ra tự động đúng mẫu: THHPT2_{Lớp}_{Mã bài}_N{Nhóm}_{STT}_{MSSV}_{Họ tên}.pdf',
-      'Mọi ảnh chụp và file PDF được xử lý cục bộ, chỉ lưu trên thiết bị của bạn',
     ],
     chapters: [
       'KMnO4 – Khảo sát phổ UV-Vis của dung dịch kali permanganat',
@@ -1588,8 +1588,32 @@ export const COURSES: CourseItem[] = [
     specialTool: 'ptkn-pdf-builder',
     links: [
       {
-        label: 'Kho tài liệu Hóa Phân Tích 2 (THHPT2) – Google Drive',
+        label: 'Kho tài liệu Thực Hành - Hoá Phân Tích 2 (THHPT2) – Google Drive',
         url: 'https://drive.google.com/drive/folders/16WKPP8PfyI4s-q9EwXa669ftd7cN_oio?usp=sharing',
+        kind: 'drive',
+      },
+      {
+        label: 'Bảng quy định điểm trừ cụ thể báo cáo TT HPT2 (PDF)',
+        url: 'assets/aistudio/BA_NG_QUY__I_NH__IE__M_TRU___CU__THE___BA_O_CA_O_TT_HPT2_353ef8b9.pdf',
+        kind: 'docs',
+      },
+    ],
+  },
+  {
+    id: 'hs',
+    name: 'Hoá Sinh',
+    shortCode: 'HS',
+    year: 'year2',
+    semester: 'Năm 2 · Học kỳ 2',
+    semesterKey: 'y2-hk2',
+    category: 'Khoa học cơ bản',
+    summary:
+      'Kho tài liệu học phần Hoá Sinh dành cho sinh viên Năm 2 – Học kỳ 2.',
+    highlights: [],
+    links: [
+      {
+        label: 'Kho tài liệu Hoá Sinh – Google Drive',
+        url: 'https://drive.google.com/drive/folders/1KBTchunxImyGB5CT72ZSp77sDPnZg_cB?usp=drive_link',
         kind: 'drive',
       },
     ],
