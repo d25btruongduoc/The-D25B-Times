@@ -193,6 +193,14 @@ const TOPIC_RULES: {
       '• Báo cáo TH Hóa Phân Tích 1 viết tay 100%, ghép thành 1 file PDF upload OneDrive và nộp Form trong vòng **24 giờ** kể từ buổi thực hành.\n• Cú pháp tên file chuẩn: `THHPT1_D25_Nhóm_Mã bài_STT_Họ Tên_MSSV`.\n• Trong Kho học phần môn HPT1 có sẵn công cụ tạo nhanh tên file đúng chuẩn.',
   },
   {
+    id: 'hpt2-pdf-tool',
+    title: 'Công cụ Tạo file PDF bài báo cáo Thực hành Hóa Phân Tích 2 (THHPT2)',
+    keywords: ['thhpt2', 'hoa phan tich 2', 'hpt2', 'ptkn', 'tao pdf', 'bao cao hpt2', 'kmno4', 'hplc', 'nitrit'],
+    target: { section: 'study', courseId: 'hpt2' },
+    answer:
+      '• Học phần **Hóa Phân Tích 2 (THHPT2)** đã tích hợp sẵn công cụ **PTKN – Tạo file PDF bài BC** (mở trong cửa sổ nổi ngay trên trang học phần).\n• Gồm đủ 6 mã bài: `KMnO4`, `Zn`, `Nitrit`, `GC`, `HPLC`, `Fe`.\n• Tự động đặt tên file chuẩn: `THHPT2_{Lớp}_{Mã bài}_N{Nhóm}_{STT}_{MSSV}_{Họ tên}.pdf` và kiểm tra độ sáng/nét/góc nghiêng trước khi xuất PDF.',
+  },
+  {
     id: 'ptn2-rules',
     title: 'Nội quy Thực tập Hóa Lý Dược (PTN 2)',
     keywords: ['ptn 2', 'ptn2', 'hoa ly duoc', 'cndp', 'di tre'],

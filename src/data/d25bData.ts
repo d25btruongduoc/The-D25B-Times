@@ -53,7 +53,7 @@ export interface CourseItem {
   chapters?: string[];
   sections?: CourseDetailSection[];
   facultyContact?: string[];
-  specialTool?: 'hpt1-filename' | 'ptn2-checklist' | 'chemdraw-notice';
+  specialTool?: 'hpt1-filename' | 'ptn2-checklist' | 'chemdraw-notice' | 'ptkn-pdf-builder';
   links: ResourceLink[];
 }
 
@@ -1570,10 +1570,22 @@ export const COURSES: CourseItem[] = [
     semesterKey: 'y2-hk2',
     category: 'Chuyên ngành Dược',
     summary:
-      'Kho học liệu và tài liệu học tập học phần Hóa Phân Tích 2 (THHPT2) dành cho sinh viên Năm 2 – Học kỳ 2 trên Google Drive.',
+      'Học phần Thực hành Hóa Phân Tích 2 (THHPT2) dành cho sinh viên Năm 2 – Học kỳ 2: Kho tài liệu Google Drive cùng công cụ PTKN Tạo file PDF bài báo cáo tích hợp ngay trong trang.',
     highlights: [
-      'Thư mục tài liệu Google Drive học phần Hóa Phân Tích 2 (THHPT2)',
+      'Tích hợp sẵn công cụ PTKN – Tạo file PDF bài báo cáo (mở trực tiếp trong cửa sổ nổi ngay trên trang)',
+      'Hỗ trợ kiểm tra độ sáng, độ nét, góc nghiêng, cắt sát trang, chèn chữ và ghép thành 1 file PDF duy nhất',
+      'Tên file PDF xuất ra tự động đúng mẫu: THHPT2_{Lớp}_{Mã bài}_N{Nhóm}_{STT}_{MSSV}_{Họ tên}.pdf',
+      'Mọi ảnh chụp và file PDF được xử lý cục bộ, chỉ lưu trên thiết bị của bạn',
     ],
+    chapters: [
+      'KMnO4 – Khảo sát phổ UV-Vis của dung dịch kali permanganat',
+      'Zn – ĐL kẽm gluconat bằng pp AAS. Định danh hợp chất bằng pp IR',
+      'Nitrit – ĐL nitrit bằng pp quang phổ UV-Vis. Khảo sát phổ huỳnh quang của quinin sulfat',
+      'GC – ĐL eucalyptol trong tinh dầu tràm bằng pp sắc ký khí. Xác định độ phân giải và hiệu lực bản mỏng trong SKLM',
+      'HPLC – ĐL đồng thời paracetamol và cafein trong chế phẩm bằng pp HPLC',
+      'Fe – ĐL sắt (II) fumarat bằng phương pháp quang phổ hấp thu nguyên tử. Định danh hợp chất bằng phương pháp IR',
+    ],
+    specialTool: 'ptkn-pdf-builder',
     links: [
       {
         label: 'Kho tài liệu Hóa Phân Tích 2 (THHPT2) – Google Drive',

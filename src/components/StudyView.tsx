@@ -10,6 +10,7 @@ import {
   Copy,
   ExternalLink,
   Eye,
+  FileCheck2,
   FileText,
   FolderOpen,
   Globe,
@@ -17,6 +18,7 @@ import {
   List,
   Mail,
   Search,
+  Sparkles,
   Table,
   Video,
   X,
@@ -24,6 +26,7 @@ import {
 import { CONTACTS, COURSES, CourseItem, ResourceLink } from '../data/d25bData';
 import { getPreviewInfo } from '../utils/previewUtils';
 import { HoverPreviewCard } from './HoverMiniPreview';
+import { getPtknToolUrl, PdfReportToolModal } from './PdfReportToolModal';
 import { ReportQrGrid } from './ReportQrGrid';
 
 interface StudyViewProps {
@@ -271,6 +274,7 @@ export function StudyView({
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [folderMode, setFolderMode] = useState<'list' | 'grid'>('list');
+  const [isPdfToolOpen, setIsPdfToolOpen] = useState(false);
 
   useEffect(() => {
     if (initialCourseId) {
@@ -613,6 +617,48 @@ export function StudyView({
               {activeCourse.summary}
             </p>
           </div>
+
+          {/* Highlighted In-Page Launcher for PTKN PDF Report Builder */}
+          {activeCourse.specialTool === 'ptkn-pdf-builder' && (
+            <div className="relative overflow-hidden rounded-xl border-2 border-cyan-400/65 bg-gradient-to-br from-[#0F272D] via-[#0C1928] to-[#0B1120] p-4 sm:p-5 shadow-[0_0_28px_rgba(34,211,238,0.14)]">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-2 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-mono font-bold uppercase tracking-wider bg-cyan-400 text-slate-950 rounded">
+                      <Sparkles className="w-3 h-3" />
+                      <span>Công cụ nổi bật · THHPT2</span>
+                    </span>
+                  </div>
+
+                  <h3 className="font-heading text-lg sm:text-xl font-bold text-slate-50 flex items-center gap-2">
+                    <FileCheck2 className="w-5 h-5 text-cyan-300 shrink-0" />
+                    <span>PTKN – Tạo file PDF bài báo cáo</span>
+                  </h3>
+                </div>
+
+                <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-stretch gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsPdfToolOpen(true)}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-xl shadow-[0_6px_20px_rgba(34,211,238,0.3)] transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    <FileCheck2 className="w-4 h-4" />
+                    <span>Mở công cụ Tạo PDF (Cửa sổ nổi)</span>
+                  </button>
+
+                  <a
+                    href={getPtknToolUrl('THHPT2')}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-mono font-medium text-cyan-200 hover:text-white bg-[#070B14]/80 hover:bg-[#131C31] border border-cyan-500/35 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <span>Hoặc mở toàn màn hình (tab mới)</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Priority Lookup: Tài liệu & Liên kết nhanh + Inline Small Preview Window Below */}
           {(() => {
@@ -1041,6 +1087,13 @@ export function StudyView({
           </div>
         </section>
       )}
+
+      <PdfReportToolModal
+        isOpen={isPdfToolOpen}
+        onClose={() => setIsPdfToolOpen(false)}
+        defaultMon="THHPT2"
+        courseTitle={activeCourse?.name || 'Hóa Phân Tích 2 (THHPT2)'}
+      />
     </div>
   );
 }
