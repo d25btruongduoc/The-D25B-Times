@@ -1,7 +1,7 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, Eye, Maximize2, X } from 'lucide-react';
-import { getPreviewInfo } from '../utils/previewUtils';
+import { getPreviewInfo, resolveAssetUrl } from '../utils/previewUtils';
 
 interface HoverPreviewCardProps {
   url: string;
@@ -210,7 +210,7 @@ export function HoverPreviewCard({
                   </button>
                 )}
                 <a
-                  href={url}
+                  href={resolveAssetUrl(url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   title="Mở tab mới"

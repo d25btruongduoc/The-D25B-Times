@@ -20,12 +20,7 @@ export function getPreviewInfo(
   folderMode: 'list' | 'grid' = 'list'
 ): PreviewInfo | null {
   if (!/^https?:/i.test(rawUrl) && rawUrl.toLowerCase().endsWith('.pdf')) {
-    return {
-      embedUrl: resolveAssetUrl(rawUrl),
-      isFolder: false,
-      isVideo: false,
-      kindLabel: 'Tài liệu PDF',
-    };
+    return null;
   }
 
   try {

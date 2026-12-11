@@ -17,6 +17,8 @@ import {
   LayoutGrid,
   List,
   Mail,
+  Maximize2,
+  Minimize2,
   Search,
   Sparkles,
   Table,
@@ -324,7 +326,251 @@ function Hpt2DeductionRubricSection() {
   );
 }
 
-function getLinkMeta(kind?: ResourceLink['kind']) {
+const TTHCM_RUBRIC_PDF =
+  'assets/aistudio/Thang__ie__m_sa_n_kha__u_ho_a_2f512073.pdf';
+
+const TTHCM_GENRES = [
+  'Hát',
+  'Múa',
+  'Kịch',
+  'Tiểu phẩm',
+  'Tuyên truyền ca',
+  'Khác',
+];
+
+const TTHCM_RUBRIC_ROWS: {
+  stt: number;
+  title: string;
+  detail: string;
+  maxScore: string;
+  weightPct: number;
+  barClass: string;
+  badgeClass: string;
+}[] = [
+  {
+    stt: 1,
+    title: 'Chủ đề, nội dung tư tưởng',
+    detail: 'Đúng chủ đề cách mạng, tình yêu quê hương đất nước, Tư tưởng Hồ Chí Minh',
+    maxScore: '2,0',
+    weightPct: 20,
+    barClass: 'bg-cyan-400',
+    badgeClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40',
+  },
+  {
+    stt: 2,
+    title: 'Tính nghệ thuật',
+    detail: 'Hình thức thể hiện, dàn dựng, đạo cụ, âm thanh, ánh sáng',
+    maxScore: '2,0',
+    weightPct: 20,
+    barClass: 'bg-sky-400',
+    badgeClass: 'bg-sky-500/15 text-sky-300 border-sky-500/40',
+  },
+  {
+    stt: 3,
+    title: 'Giọng hát – diễn xuất – biểu cảm',
+    detail: 'Truyền cảm, đúng nhạc, rõ lời, diễn xuất tự nhiên',
+    maxScore: '2,0',
+    weightPct: 20,
+    barClass: 'bg-teal-400',
+    badgeClass: 'bg-teal-500/15 text-teal-300 border-teal-500/40',
+  },
+  {
+    stt: 4,
+    title: 'Phong cách, trang phục, tác phong biểu diễn',
+    detail: 'Phù hợp chủ đề, đẹp, lịch sự',
+    maxScore: '1,5',
+    weightPct: 15,
+    barClass: 'bg-indigo-400',
+    badgeClass: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/40',
+  },
+  {
+    stt: 5,
+    title: 'Sáng tạo',
+    detail: 'Ý tưởng mới, dàn dựng sáng tạo, ấn tượng',
+    maxScore: '1,5',
+    weightPct: 15,
+    barClass: 'bg-amber-400',
+    badgeClass: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+  },
+  {
+    stt: 6,
+    title: 'Tác động tuyên truyền – cảm xúc đối với khán giả',
+    detail: 'Sức lan tỏa thông điệp và cảm xúc mang lại cho người xem',
+    maxScore: '1,0',
+    weightPct: 10,
+    barClass: 'bg-emerald-400',
+    badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+  },
+];
+
+function TthcmStageRubricSection() {
+  const pdfHref = resolveAssetUrl(TTHCM_RUBRIC_PDF);
+
+  return (
+    <div className="bg-[#0B1120] border border-slate-800 rounded-xl overflow-hidden">
+      {/* Header */}
+      <div className="px-4 sm:px-5 py-4 bg-[#070B14] border-b border-slate-800 flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-mono uppercase tracking-widest text-cyan-400">
+              Phiếu chấm điểm
+            </span>
+            <span className="px-2 py-0.5 text-[11px] font-mono font-semibold bg-cyan-400/15 text-cyan-300 border border-cyan-400/35 rounded">
+              Thang điểm 10,0
+            </span>
+          </div>
+          <h3 className="font-heading text-base sm:text-lg font-bold text-slate-50">
+            Hội thi Diễn văn nghệ – Sân khấu hóa
+          </h3>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            Chủ đề:{' '}
+            <span className="text-cyan-200 font-medium">
+              “cách mạng, tình yêu quê hương đất nước, Tư tưởng Hồ Chí Minh”
+            </span>
+          </p>
+        </div>
+
+        <a
+          href={pdfHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-medium text-cyan-300 hover:text-white bg-[#0E1525] border border-cyan-500/35 hover:border-cyan-400 rounded-lg transition-colors shrink-0"
+        >
+          <FileText className="w-3.5 h-3.5" />
+          <span>Mở bản PDF gốc</span>
+          <ExternalLink className="w-3 h-3" />
+        </a>
+      </div>
+
+      {/* Compact Info & Genres Strip */}
+      <div className="px-4 sm:px-5 py-3.5 bg-[#090F1D] border-b border-slate-800/80 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+            Thể loại dự thi
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {TTHCM_GENRES.map((genre) => (
+              <span
+                key={genre}
+                className="px-2 py-0.5 rounded bg-[#0E1525] border border-slate-700/80 text-slate-200 text-[11px] font-medium"
+              >
+                {genre}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+            Thông tin trên phiếu &amp; Xác nhận BGK
+          </p>
+          <p className="text-slate-300 leading-relaxed">
+            Nhóm dự thi · Tên tiết mục · Thời gian biểu diễn (phút) · Nhận xét, Chữ ký BGK &amp; Ngày chấm (…/…/2026)
+          </p>
+        </div>
+      </div>
+
+      {/* Visual Score Weight Bar */}
+      <div className="px-4 sm:px-5 py-3 border-b border-slate-800/80 bg-[#0B1120]">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400 mb-1.5">
+          <span>Phân bổ tỷ trọng 6 tiêu chí (Tổng 10,0 điểm)</span>
+          <span className="text-cyan-300 font-semibold">
+            60% nhóm 2,0đ · 30% nhóm 1,5đ · 10% nhóm 1,0đ
+          </span>
+        </div>
+        <div
+          className="h-2.5 w-full rounded-full overflow-hidden flex gap-0.5 bg-slate-900"
+          aria-hidden="true"
+        >
+          {TTHCM_RUBRIC_ROWS.map((row) => (
+            <div
+              key={row.stt}
+              style={{ width: `${row.weightPct}%` }}
+              title={`${row.title}: ${row.maxScore} điểm (${row.weightPct}%)`}
+              className={`${row.barClass} h-full`}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* Criteria Table */}
+      <div className="overflow-x-auto">
+        <table className="w-full text-left border-collapse text-xs sm:text-sm">
+          <thead className="bg-[#070B14]/70 border-b border-slate-800 text-[11px] font-mono uppercase tracking-wider text-slate-400">
+            <tr>
+              <th scope="col" className="py-2.5 pl-4 pr-2 w-12">
+                TT
+              </th>
+              <th scope="col" className="py-2.5 px-3">
+                Nội dung chấm điểm
+              </th>
+              <th scope="col" className="py-2.5 px-3 w-36 hidden sm:table-cell">
+                Tỷ trọng
+              </th>
+              <th scope="col" className="py-2.5 pl-3 pr-4 text-right whitespace-nowrap w-28">
+                Điểm tối đa
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-800/80">
+            {TTHCM_RUBRIC_ROWS.map((row) => (
+              <tr key={row.stt} className="hover:bg-[#131C31]/70 transition-colors">
+                <td className="py-3 pl-4 pr-2 font-mono text-xs text-cyan-400 align-top">
+                  {String(row.stt).padStart(2, '0')}
+                </td>
+                <td className="py-3 px-3 align-top">
+                  <p className="font-semibold text-slate-100 leading-snug">{row.title}</p>
+                  <p className="mt-0.5 text-xs text-slate-400 leading-relaxed">{row.detail}</p>
+                </td>
+                <td className="py-3 px-3 align-middle hidden sm:table-cell">
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${row.barClass}`}
+                        style={{ width: `${row.weightPct * 4}%` }}
+                      />
+                    </div>
+                    <span className="text-[11px] font-mono text-slate-400 w-8 text-right">
+                      {row.weightPct}%
+                    </span>
+                  </div>
+                </td>
+                <td className="py-3 pl-3 pr-4 align-middle text-right whitespace-nowrap">
+                  <span
+                    className={`inline-block px-2.5 py-0.5 text-xs font-mono font-bold border rounded ${row.badgeClass}`}
+                  >
+                    {row.maxScore} đ
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot className="bg-[#070B14] border-t border-slate-700">
+            <tr>
+              <td className="py-2.5 pl-4 pr-2" />
+              <td className="py-2.5 px-3 font-heading font-bold text-slate-100">
+                Tổng cộng điểm đánh giá
+              </td>
+              <td className="py-2.5 px-3 text-right font-mono text-xs text-slate-400 hidden sm:table-cell">
+                100%
+              </td>
+              <td className="py-2.5 pl-3 pr-4 text-right whitespace-nowrap">
+                <span className="inline-block px-2.5 py-0.5 text-xs font-mono font-bold bg-cyan-400 text-slate-950 rounded">
+                  10,0 đ
+                </span>
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function getLinkMeta(kind?: ResourceLink['kind'], url?: string) {
+  if (kind === 'pdf' || (url && !/^https?:/i.test(url) && url.toLowerCase().endsWith('.pdf'))) {
+    return { Icon: FileText, tag: 'Tài liệu PDF' };
+  }
   switch (kind) {
     case 'drive':
       return { Icon: FolderOpen, tag: 'Google Drive' };
@@ -534,6 +780,7 @@ export function StudyView({
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [folderMode, setFolderMode] = useState<'list' | 'grid'>('list');
+  const [isLargePreview, setIsLargePreview] = useState(false);
   const [isPdfToolOpen, setIsPdfToolOpen] = useState(false);
 
   useEffect(() => {
@@ -590,7 +837,8 @@ export function StudyView({
 
   useEffect(() => {
     setPreviewUrl(firstPreviewableUrl);
-  }, [firstPreviewableUrl]);
+    setIsLargePreview(Boolean(activeCourse?.largePreview));
+  }, [firstPreviewableUrl, activeCourse]);
 
   const activePreviewLink = useMemo(() => {
     if (!activeCourse || !previewUrl) return null;
@@ -949,7 +1197,7 @@ export function StudyView({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {regularLinks.map((link) => {
-                      const { Icon, tag } = getLinkMeta(link.kind);
+                      const { Icon, tag } = getLinkMeta(link.kind, link.url);
                       const isPreviewable = getPreviewInfo(link.url, folderMode) !== null;
                       const isPreviewing = activePreviewLink?.url === link.url;
 
@@ -1086,6 +1334,25 @@ export function StudyView({
                       </button>
                     )}
 
+                    <button
+                      type="button"
+                      onClick={() => setIsLargePreview((prev) => !prev)}
+                      title={isLargePreview ? 'Thu gọn khung đọc' : 'Mở khung đọc khổ lớn'}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono text-slate-200 hover:text-cyan-300 bg-[#0E1525] border border-slate-800 hover:border-cyan-500/40 rounded transition-colors cursor-pointer"
+                    >
+                      {isLargePreview ? (
+                        <>
+                          <Minimize2 className="w-3 h-3" />
+                          <span>Thu gọn</span>
+                        </>
+                      ) : (
+                        <>
+                          <Maximize2 className="w-3 h-3" />
+                          <span>Khổ lớn</span>
+                        </>
+                      )}
+                    </button>
+
                     <a
                       href={resolveAssetUrl(activePreviewLink.url)}
                       target="_blank"
@@ -1108,9 +1375,11 @@ export function StudyView({
                 </div>
 
                 <div
-                  className={`w-full h-[360px] sm:h-[420px] ${
-                    activePreviewInfo.isVideo ? 'bg-[#070B14]' : 'bg-slate-100'
-                  }`}
+                  className={`w-full transition-all ${
+                    isLargePreview
+                      ? 'h-[72vh] sm:h-[82vh] min-h-[560px] max-h-[960px]'
+                      : 'h-[360px] sm:h-[420px]'
+                  } ${activePreviewInfo.isVideo ? 'bg-[#070B14]' : 'bg-slate-100'}`}
                 >
                   <iframe
                     key={activePreviewInfo.embedUrl}
@@ -1267,6 +1536,7 @@ export function StudyView({
           {/* Special Interactive Course Utilities */}
           {activeCourse.specialTool === 'hpt1-filename' && <Hpt1FilenameBuilder />}
           {activeCourse.specialTool === 'ptkn-pdf-builder' && <Hpt2DeductionRubricSection />}
+          {activeCourse.specialTool === 'tthcm-rubric' && <TthcmStageRubricSection />}
           {activeCourse.specialTool === 'ptn2-checklist' && <Ptn2PrepChecklist />}
           {activeCourse.specialTool === 'chemdraw-notice' && (
             <div className="border border-cyan-500/30 bg-[#0B1120] rounded-xl p-4 text-sm text-slate-300">

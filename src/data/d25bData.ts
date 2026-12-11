@@ -31,7 +31,7 @@ export type HandbookTab = 'campus' | 'exam' | 'bhyt' | 'drl' | 'admin';
 export interface ResourceLink {
   label: string;
   url: string;
-  kind?: 'drive' | 'docs' | 'sheets' | 'forms' | 'external' | 'video' | 'notebook' | 'teams';
+  kind?: 'drive' | 'docs' | 'sheets' | 'forms' | 'external' | 'video' | 'notebook' | 'teams' | 'pdf';
 }
 
 export interface CourseDetailSection {
@@ -53,7 +53,13 @@ export interface CourseItem {
   chapters?: string[];
   sections?: CourseDetailSection[];
   facultyContact?: string[];
-  specialTool?: 'hpt1-filename' | 'ptn2-checklist' | 'chemdraw-notice' | 'ptkn-pdf-builder';
+  specialTool?:
+    | 'hpt1-filename'
+    | 'ptn2-checklist'
+    | 'chemdraw-notice'
+    | 'ptkn-pdf-builder'
+    | 'tthcm-rubric';
+  largePreview?: boolean;
   links: ResourceLink[];
 }
 
@@ -1615,6 +1621,42 @@ export const COURSES: CourseItem[] = [
         label: 'Kho tài liệu Hoá Sinh – Google Drive',
         url: 'https://drive.google.com/drive/folders/1KBTchunxImyGB5CT72ZSp77sDPnZg_cB?usp=drive_link',
         kind: 'drive',
+      },
+    ],
+  },
+  {
+    id: 'tthcm',
+    name: 'Tư tưởng Hồ Chí Minh',
+    shortCode: 'TTHCM',
+    year: 'year2',
+    semester: 'Năm 2 · Học kỳ 2',
+    semesterKey: 'y2-hk2',
+    category: 'Đại cương & GDQPAN',
+    summary:
+      'Học phần Tư tưởng Hồ Chí Minh (Năm 2 · Học kỳ 2): Giáo trình 2021 (271 trang, 6 chương) và Phiếu chấm điểm Hội thi Diễn văn nghệ – Sân khấu hóa (thang điểm 10,0 với 6 tiêu chí).',
+    highlights: [
+      'Giáo trình Tư tưởng Hồ Chí Minh (hệ không chuyên lý luận chính trị) – Bộ GD&ĐT, NXB Chính trị quốc gia Sự thật (Hà Nội – 2021), 271 trang',
+      'Hội thi Diễn văn nghệ – Sân khấu hóa (thang điểm 10,0): gồm 6 tiêu chí (nội dung tư tưởng 2,0đ · nghệ thuật 2,0đ · giọng hát/diễn xuất 2,0đ · phong cách 1,5đ · sáng tạo 1,5đ · tác động cảm xúc 1,0đ)',
+    ],
+    chapters: [
+      'Chương 1 – Khái niệm, đối tượng, phương pháp nghiên cứu và ý nghĩa học tập môn Tư tưởng Hồ Chí Minh',
+      'Chương 2 – Cơ sở, quá trình hình thành và phát triển tư tưởng Hồ Chí Minh',
+      'Chương 3 – Tư tưởng Hồ Chí Minh về độc lập dân tộc và chủ nghĩa xã hội',
+      'Chương 4 – Tư tưởng Hồ Chí Minh về Đảng Cộng sản Việt Nam và Nhà nước của nhân dân, do nhân dân, vì nhân dân',
+      'Chương 5 – Tư tưởng Hồ Chí Minh về đại đoàn kết toàn dân tộc và đoàn kết quốc tế',
+      'Chương 6 – Tư tưởng Hồ Chí Minh về văn hóa, đạo đức, con người',
+    ],
+    specialTool: 'tthcm-rubric',
+    links: [
+      {
+        label: 'Phiếu chấm điểm Diễn văn nghệ – Sân khấu hóa (PDF)',
+        url: 'assets/aistudio/Thang__ie__m_sa_n_kha__u_ho_a_2f512073.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: 'Giáo trình Tư tưởng Hồ Chí Minh 2021 (PDF – 271 trang)',
+        url: 'assets/aistudio/Gi_o_tr_nh_TTHCM_1dadc641.pdf',
+        kind: 'pdf',
       },
     ],
   },
