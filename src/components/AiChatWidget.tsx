@@ -15,6 +15,9 @@ import {
   isReasoningQuery,
   tryResolveQueryLocally,
 } from '../utils/localKnowledgeSearch';
+import { CuteSnowmanWidget, SantaHat } from './ChristmasDecor';
+
+const SNOWMAN_HIDDEN_KEY = 'd25b_snowman_hidden_v1';
 
 interface ChatMessage {
   id: string;
@@ -81,6 +84,13 @@ function renderFormattedLines(text: string) {
 
 export function AiChatWidget({ onNavigate }: AiChatWidgetProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [isSnowmanHidden, setIsSnowmanHidden] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SNOWMAN_HIDDEN_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [input, setInput] = useState('');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -453,14 +463,35 @@ export function AiChatWidget({ onNavigate }: AiChatWidgetProps) {
         </section>
       )}
 
+      {/* Right-Edge Peeking Snowman Popup */}
+      {!isOpen && (
+        <CuteSnowmanWidget
+          isHidden={isSnowmanHidden}
+          onToggleHidden={() => {
+            setIsSnowmanHidden((prev) => {
+              const next = !prev;
+              try {
+                localStorage.setItem(SNOWMAN_HIDDEN_KEY, next ? '1' : '0');
+              } catch {
+                // ignore storage errors
+              }
+              return next;
+            });
+          }}
+        />
+      )}
+
       {/* Bottom-Right Floating Chat Launcher */}
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
         aria-label={isOpen ? 'Thu gọn Trợ lí tìm kiếm' : 'Mở Trợ lí tìm kiếm'}
-        className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-sm font-semibold shadow-lg transition-transform hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070B14] focus-visible:ring-cyan-400"
+        className="group relative inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white text-sm font-semibold shadow-lg ring-1 ring-amber-300/35 transition-transform hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070B14] focus-visible:ring-amber-400"
       >
+        {!isOpen && (
+          <SantaHat className="christmas-hat-hover pointer-events-none absolute -top-[14px] -left-[10px] w-7 h-5 drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]" />
+        )}
         {isOpen ? (
           <>
             <X className="w-4 h-4 shrink-0" />

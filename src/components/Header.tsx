@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Cloud, Menu, User, X } from 'lucide-react';
 import { NavSection } from '../data/d25bData';
+import { ChristmasStringLights, SantaHat } from './ChristmasDecor';
 
 interface HeaderProps {
   activeSection: NavSection;
@@ -39,21 +40,26 @@ export function Header({
   const isProfileActive = activeSection === 'profile';
 
   return (
-    <header className="sticky top-0 z-40 bg-[#070B14]/90 backdrop-blur-md border-b border-slate-800/90">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+    <header className="sticky top-0 z-40 bg-[#080E16]/95 backdrop-blur-md border-b border-red-900/45">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[74px] flex items-center justify-between gap-4">
         {/* Zone 1: Brand Logo & Wordmark */}
         <button
           type="button"
           onClick={() => handleSelect('home')}
-          className="group inline-flex items-center gap-2.5 text-left shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm"
+          className="group inline-flex items-center gap-3 text-left shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-sm"
         >
-          <img
-            src={`${import.meta.env?.BASE_URL ?? '/'}assets/d25b-logo-nobg.png`}
-            alt="Logo D25B"
-            className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 object-contain rounded-full"
-          />
+          <span className="relative inline-flex items-center justify-center shrink-0 mt-2.5">
+            <img
+              src={`${import.meta.env?.BASE_URL ?? '/'}assets/d25b-logo-nobg.png`}
+              alt="Logo D25B"
+              className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 object-contain rounded-full ring-1 ring-amber-300/35"
+            />
+            <SantaHat
+              className="christmas-hat-logo pointer-events-none absolute -top-[19px] sm:-top-[20px] left-1/2 w-[49px] h-[29px] sm:w-[54px] sm:h-[32px] drop-shadow-[0_2px_5px_rgba(0,0,0,0.6)]"
+            />
+          </span>
           <span className="flex flex-col items-start min-w-0 leading-tight">
-            <span className="font-heading text-lg sm:text-xl font-bold tracking-tight text-slate-50 group-hover:text-cyan-400 transition-colors whitespace-nowrap leading-tight">
+            <span className="font-heading text-lg sm:text-xl font-bold tracking-tight text-slate-50 group-hover:text-amber-300 transition-colors whitespace-nowrap leading-tight">
               The D25B Times
             </span>
             <span className="text-[10px] sm:text-[11px] font-normal tracking-normal text-slate-400 whitespace-nowrap leading-tight">
@@ -65,7 +71,7 @@ export function Header({
         {/* Zone 2: Concise single-line text nav links */}
         <nav
           aria-label="Điều hướng chính"
-          className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-400"
+          className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-300"
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activeSection === item.id;
@@ -74,16 +80,16 @@ export function Header({
                 key={item.id}
                 type="button"
                 onClick={() => handleSelect(item.id)}
-                className={`relative py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 rounded-sm ${
+                className={`relative py-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-sm ${
                   isActive
-                    ? 'text-cyan-400 font-semibold'
-                    : 'text-slate-400 hover:text-slate-100'
+                    ? 'text-amber-300 font-semibold'
+                    : 'text-slate-300 hover:text-slate-50'
                 }`}
               >
                 {item.label}
                 <span
                   aria-hidden="true"
-                  className={`absolute left-0 right-0 -bottom-[21px] h-[2px] bg-cyan-400 transition-opacity duration-150 ${
+                  className={`absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-red-500 via-amber-400 to-emerald-400 transition-opacity duration-150 ${
                     isActive ? 'opacity-100' : 'opacity-0'
                   }`}
                 />
@@ -225,6 +231,8 @@ export function Header({
           </nav>
         </div>
       )}
+
+      <ChristmasStringLights />
     </header>
   );
 }

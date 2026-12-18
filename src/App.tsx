@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, Snowflake } from 'lucide-react';
 import { AiChatWidget } from './components/AiChatWidget';
+import { HollyAccent, SnowfallOverlay } from './components/ChristmasDecor';
 import { DeadlineView } from './components/DeadlineView';
 import { ForumView } from './components/ForumView';
 import { HandbookView } from './components/HandbookView';
@@ -27,6 +28,7 @@ import {
 const STORAGE_KEY = 'd25b_completed_deadlines_v1';
 const BOOKMARKS_KEY = 'd25b_bookmarked_courses_v1';
 const PREFERRED_CLASS_KEY = 'd25b_preferred_class_v1';
+const SNOW_ENABLED_KEY = 'd25b_christmas_snow_v1';
 
 export default function App() {
   const [activeSection, setActiveSection] = useState<NavSection>('home');
@@ -36,6 +38,14 @@ export default function App() {
   const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
   const [isTermsModalOpen, setIsTermsModalOpen] = useState(false);
   const [consentAccepted, setConsentAccepted] = useState(false);
+  const [snowEnabled, setSnowEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(SNOW_ENABLED_KEY);
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [memberProfile, setMemberProfile] = useState<MemberProfile | null>(null);
@@ -110,6 +120,14 @@ export default function App() {
       // ignore storage errors
     }
   }, [preferredClass]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SNOW_ENABLED_KEY, snowEnabled ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [snowEnabled]);
 
   // Listen to Firebase Auth state & load verified member cloud profile
   useEffect(() => {
@@ -250,7 +268,8 @@ export default function App() {
   const memberAvatar = memberProfile?.avatarUrl || currentUser?.photoURL || '';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#070B14] text-slate-100 tech-grid-bg">
+    <div className="min-h-screen flex flex-col bg-[#070B14] text-slate-100 tech-grid-bg relative">
+      <SnowfallOverlay enabled={snowEnabled} />
       <Header
         activeSection={activeSection}
         onNavigate={(section) => handleNavigate(section)}
@@ -351,17 +370,35 @@ export default function App() {
         onAcceptTerms={() => setConsentAccepted(true)}
       />
 
-      {/* Quiet Tech Footer */}
-      <footer className="border-t border-slate-800 bg-[#0B1120] mt-16">
+      {/* Festive Winter Footer */}
+      <footer className="relative bg-gradient-to-b from-[#0C141D] to-[#070B14] mt-16">
+        <div
+          aria-hidden="true"
+          className="h-[2px] w-full bg-gradient-to-r from-emerald-700 via-amber-400 to-red-600 opacity-85"
+        />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid grid-cols-1 md:grid-cols-12 gap-8 text-sm text-slate-400">
           <div className="md:col-span-4 space-y-2">
-            <p className="font-heading text-lg font-bold text-slate-50">The D25B Times</p>
+            <div className="flex items-center gap-2">
+              <HollyAccent className="w-5 h-4 shrink-0" />
+              <p className="font-heading text-lg font-bold text-slate-50">The D25B Times</p>
+            </div>
             <p className="text-xs leading-relaxed">
               Cổng thông tin học tập và sinh hoạt Lớp D25B — Trường Dược, Đại học Y Dược TP. Hồ Chí Minh. Thiết kế tối ưu trải nghiệm tra cứu cho sinh viên khóa D25B.
+            </p>
+            <p className="text-xs text-emerald-300 font-medium pt-0.5">
+              Chúc lớp D25B một mùa Giáng sinh an lành &amp; ấm áp
             </p>
             <p className="text-xs font-mono text-slate-400 pt-1">
               Lớp trưởng: {CONTACTS.classPresident.name} · Zalo {CONTACTS.classPresident.zalo}
             </p>
+            <button
+              type="button"
+              onClick={() => setSnowEnabled((prev) => !prev)}
+              className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 hover:border-amber-400/60 bg-[#0E1525] text-xs font-medium text-slate-200 hover:text-amber-200 transition-colors cursor-pointer"
+            >
+              <Snowflake className="w-3.5 h-3.5 text-sky-200 shrink-0" />
+              <span>{snowEnabled ? 'Tắt tuyết rơi' : 'Bật tuyết rơi'}</span>
+            </button>
           </div>
 
           <div className="md:col-span-3 space-y-1.5 text-xs">

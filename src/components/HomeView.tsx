@@ -8,6 +8,7 @@ import {
   NavSection,
 } from '../data/d25bData';
 import { EditorialImage } from './EditorialImage';
+import { HollyAccent, PineBranchCorner } from './ChristmasDecor';
 
 interface HomeViewProps {
   onNavigate: (section: NavSection, options?: { courseId?: string; handbookTab?: HandbookTab }) => void;
@@ -26,23 +27,28 @@ export function HomeView({
 
   return (
     <div className="pb-16">
-      {/* Futuristic Tech Masthead */}
-      <section className="border-b border-slate-800/80 bg-gradient-to-b from-[#0E172A] to-[#070B14]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
+      {/* Festive Christmas Masthead */}
+      <section className="relative overflow-hidden border-b border-emerald-900/50 bg-gradient-to-br from-[#0C211B] via-[#0B121D] to-[#1A0E14]">
+        <PineBranchCorner className="pointer-events-none hidden sm:block absolute -top-1 right-0 w-44 md:w-56 opacity-90" />
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 md:pt-16 pb-8 sm:pb-10">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div>
-              <p className="text-xs uppercase tracking-widest text-cyan-400 font-medium">
-                Trường Dược - Đại học Y Dược TP.Hồ Chí Minh - D25B
-              </p>
+              <div className="inline-flex items-center gap-2 text-xs uppercase tracking-widest text-amber-300 font-medium">
+                <HollyAccent className="w-5 h-4 shrink-0" />
+                <span>Trường Dược - Đại học Y Dược TP.Hồ Chí Minh - D25B</span>
+              </div>
               <h1 className="mt-2 font-heading text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-slate-50">
                 The D25B Times
               </h1>
+              <p className="mt-2 text-xs sm:text-sm text-emerald-200/90 font-medium">
+                Chúc mùa Giáng sinh an lành, ấm áp &amp; kỳ thi thật rực rỡ cùng D25B
+              </p>
             </div>
-            <div className="text-xs sm:text-sm text-slate-400 md:text-right space-y-1">
-              <p className="font-medium text-slate-200">41–43 Đinh Tiên Hoàng, P. Sài Gòn, TP.HCM</p>
-              <p className="font-mono tabular-nums text-xs leading-relaxed text-slate-400">
+            <div className="text-xs sm:text-sm text-slate-300 md:text-right space-y-1">
+              <p className="font-medium text-slate-100">41–43 Đinh Tiên Hoàng, P. Sài Gòn, TP.HCM</p>
+              <p className="font-mono tabular-nums text-xs leading-relaxed text-slate-300">
                 <span className="block">Cổng thông tin học tập &amp; Sinh hoạt lớp</span>
-                <span className="block text-cyan-300">Năm học 2025-2030</span>
+                <span className="block text-amber-300">Năm học 2025-2030 · Giáng sinh 2026</span>
               </p>
             </div>
           </div>
@@ -50,7 +56,7 @@ export function HomeView({
       </section>
 
       {/* Dải thông báo tràn viền 1 hàng: Lịch cập nhật mỗi ngày lúc 21:00 */}
-      <section className="w-full border-y border-amber-400/45 bg-gradient-to-r from-amber-500/18 via-yellow-400/12 to-amber-500/18 shadow-[0_4px_24px_-8px_rgba(251,191,36,0.25)]">
+      <section className="w-full border-y border-red-500/35 bg-gradient-to-r from-[#2A1015] via-[#1B160C] to-[#0D211B] shadow-[0_4px_24px_-8px_rgba(220,38,38,0.28)]">
         <div className="w-full px-4 sm:px-6 lg:px-8 py-2.5 flex flex-nowrap items-center justify-between gap-3 text-xs sm:text-[13px] whitespace-nowrap">
           <div className="flex flex-nowrap items-center gap-2 min-w-0 flex-1 overflow-hidden">
             <span className="relative flex h-2 w-2 shrink-0">
@@ -66,7 +72,7 @@ export function HomeView({
             </span>
           </div>
           <div className="shrink-0 flex items-center text-[11px] font-mono text-amber-200 whitespace-nowrap">
-            <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 whitespace-nowrap">
+            <span className="px-2 py-0.5 rounded bg-red-600/25 border border-amber-400/40 whitespace-nowrap">
               21:00 hàng ngày
             </span>
           </div>
@@ -76,10 +82,11 @@ export function HomeView({
       {/* Tier 1: Lead Story Split (items-stretch) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-10 sm:mt-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
-          <div className="lg:col-span-6 bg-[#0E1525] border border-slate-800 rounded-xl p-6 sm:p-8 flex flex-col justify-between">
+          <div className="lg:col-span-6 bg-[#0E1522] border border-emerald-900/50 rounded-xl p-6 sm:p-8 flex flex-col justify-between">
             <div>
               <div className="flex items-center gap-2 text-xs text-slate-400 font-medium">
-                <span className="text-cyan-400 font-semibold">Thư ngỏ Ban cán sự</span>
+                <HollyAccent className="w-4 h-3.5 shrink-0" />
+                <span className="text-amber-300 font-semibold">Thư ngỏ Ban cán sự</span>
                 <span aria-hidden="true">·</span>
                 <span>Lớp trưởng Nguyễn Minh Huy</span>
               </div>
@@ -109,11 +116,11 @@ export function HomeView({
               </div>
             </div>
 
-            <div className="mt-8 pt-6 border-t border-slate-800 flex flex-wrap items-center gap-4">
+            <div className="mt-8 pt-6 border-t border-slate-800/90 flex flex-wrap items-center gap-4">
               <button
                 type="button"
                 onClick={() => onNavigate('study')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 rounded-lg shadow-[0_6px_20px_-6px_rgba(220,38,38,0.55)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>Khám phá Kho học phần</span>
                 <ArrowRight className="w-4 h-4" />
@@ -121,7 +128,7 @@ export function HomeView({
               <button
                 type="button"
                 onClick={() => onNavigate('deadline')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-slate-100 bg-[#131C31] border border-slate-700 hover:border-cyan-400/50 hover:text-cyan-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-emerald-200 bg-[#0D1F1A] border border-emerald-700/60 hover:border-amber-400/60 hover:text-amber-200 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>Xem Deadline &amp; ĐKHP</span>
               </button>
@@ -143,9 +150,9 @@ export function HomeView({
 
       {/* Tier 2: Priority Deadlines (Only in-progress deadline tasks) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-slate-800">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-emerald-900/50">
           <div>
-            <p className="text-xs uppercase tracking-widest text-cyan-400 font-medium">
+            <p className="text-xs uppercase tracking-widest text-amber-300 font-medium">
               Công việc đang trong tiến độ
             </p>
             <h2 className="mt-1 font-heading text-2xl sm:text-3xl font-bold text-slate-50">
@@ -155,7 +162,7 @@ export function HomeView({
           <button
             type="button"
             onClick={() => onNavigate('deadline')}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-cyan-400 hover:text-cyan-300 whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-amber-300 hover:text-amber-200 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>
               Mở lịch thời gian thực ({activeDoneCount}/{activeDeadlines.length} mốc)
@@ -165,14 +172,14 @@ export function HomeView({
         </div>
 
         {activeDeadlines.length === 0 ? (
-          <div className="mt-6 bg-[#0E1525] border border-slate-800 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="mt-6 bg-[#0E1522] border border-emerald-900/45 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <p className="text-sm text-slate-300">
               Hiện tại không có công việc nào đang trong tiến độ deadline. Bạn có thể xem lại toàn bộ lịch trình và các mốc đã lưu trong mục Thời hạn.
             </p>
             <button
               type="button"
               onClick={() => onNavigate('deadline')}
-              className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 whitespace-nowrap shrink-0 cursor-pointer"
+              className="text-xs font-semibold text-amber-300 hover:text-amber-200 whitespace-nowrap shrink-0 cursor-pointer"
             >
               Xem lịch thời hạn →
             </button>
@@ -193,11 +200,11 @@ export function HomeView({
               return (
                 <article
                   key={dl.id}
-                  className="bg-[#0E1525] border border-slate-800 hover:border-cyan-500/40 rounded-xl p-6 flex flex-col justify-between transition-colors"
+                  className="bg-[#0E1522] border border-emerald-900/45 hover:border-amber-400/50 rounded-xl p-6 flex flex-col justify-between transition-colors"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
-                      <span className="font-medium text-cyan-400">{dl.category}</span>
+                      <span className="font-medium text-emerald-300">{dl.category}</span>
                       <span className="font-mono tabular-nums text-amber-300">
                         {isDone ? 'Đã hoàn thành' : daysLeft <= 0 ? 'Hôm nay' : `Còn ${daysLeft} ngày`}
                       </span>
@@ -216,7 +223,7 @@ export function HomeView({
                     <button
                       type="button"
                       onClick={() => onNavigate('deadline')}
-                      className="text-xs font-semibold text-cyan-400 hover:text-cyan-300 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="text-xs font-semibold text-amber-300 hover:text-amber-200 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       Xem chi tiết →
                     </button>
@@ -230,12 +237,13 @@ export function HomeView({
 
       {/* Tier 3: Recruitment & Contact */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
-        <aside className="bg-[#111A2E] border border-slate-800 rounded-xl p-6 sm:p-8">
+        <aside className="bg-gradient-to-br from-[#0F1F1B] via-[#0F1724] to-[#1D1116] border border-emerald-900/55 rounded-xl p-6 sm:p-8">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-7">
-              <p className="text-xs uppercase tracking-widest text-cyan-400 font-semibold">
-                Góc Tuyển dụng lớp mình
-              </p>
+              <div className="inline-flex items-center gap-1.5 text-xs uppercase tracking-widest text-amber-300 font-semibold">
+                <HollyAccent className="w-4 h-3.5 shrink-0" />
+                <span>Góc Tuyển dụng lớp mình</span>
+              </div>
               <h3 className="mt-2 font-heading text-xl sm:text-2xl font-bold text-slate-50">
                 Chung tay xây dựng The D25B Times
               </h3>
