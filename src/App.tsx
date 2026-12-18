@@ -284,6 +284,8 @@ export default function App() {
           <HomeView
             onNavigate={handleNavigate}
             completedDeadlines={completedDeadlines}
+            preferredClass={preferredClass}
+            onChangePreferredClass={setPreferredClass}
           />
         )}
 
