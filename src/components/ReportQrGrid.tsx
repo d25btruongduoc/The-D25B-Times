@@ -7,6 +7,8 @@ interface ReportQrGridProps {
   links: ResourceLink[];
   title?: string;
   subtitle?: string;
+  courseCode?: string;
+  cardHeading?: string;
 }
 
 function extractInstructorName(label: string): string {
@@ -21,6 +23,8 @@ export function ReportQrGrid({
   links,
   title = 'Danh mục các link nộp bài báo cáo THHPT1 lớp D25',
   subtitle = 'Quét mã QR bằng điện thoại hoặc bấm nút bên dưới để mở Form nộp bài trong vòng 24 giờ',
+  courseCode = 'THHPT1',
+  cardHeading = 'Nộp bài báo cáo TH HPT1 lớp D25',
 }: ReportQrGridProps) {
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
   const [zoomedItem, setZoomedItem] = useState<{
@@ -108,7 +112,7 @@ export function ReportQrGrid({
               >
                 <div className="space-y-0.5 px-1">
                   <p className="text-[11px] font-bold leading-snug tracking-tight drop-shadow-sm">
-                    Nộp bài báo cáo TH HPT1 lớp D25
+                    {cardHeading}
                   </p>
                   <p className="text-xs font-extrabold leading-snug drop-shadow-sm">
                     – {instructor}
@@ -119,7 +123,7 @@ export function ReportQrGrid({
                   {qrSrc ? (
                     <img
                       src={qrSrc}
-                      alt={`Mã QR nộp báo cáo THHPT1 – ${instructor}`}
+                      alt={`Mã QR nộp báo cáo ${courseCode} – ${instructor}`}
                       className="w-full h-full object-contain"
                     />
                   ) : (
@@ -151,14 +155,14 @@ export function ReportQrGrid({
         >
           <div
             role="dialog"
-            aria-label={`Mã QR nộp báo cáo THHPT1 – ${zoomedItem.instructor}`}
+            aria-label={`Mã QR nộp báo cáo ${courseCode} – ${zoomedItem.instructor}`}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-sm bg-[#0B1120] border border-cyan-500/40 rounded-2xl p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-[11px] font-mono uppercase tracking-wider text-cyan-400">
-                  Nộp báo cáo THHPT1 · D25
+                  Nộp báo cáo {courseCode} · D25
                 </p>
                 <h4 className="font-heading text-lg font-bold text-slate-50 truncate">
                   {zoomedItem.instructor}
@@ -176,12 +180,12 @@ export function ReportQrGrid({
 
             <div className="rounded-xl p-5 bg-gradient-to-br from-[#23c4b3] via-[#1ea4e0] to-[#1e7ee6] flex flex-col items-center gap-3">
               <p className="text-xs font-bold text-white text-center">
-                Nộp bài báo cáo TH HPT1 lớp D25 – {zoomedItem.instructor}
+                {cardHeading} – {zoomedItem.instructor}
               </p>
               <div className="w-56 h-56 bg-white rounded-xl p-3 shadow-md flex items-center justify-center">
                 <img
                   src={zoomedItem.qrSrc}
-                  alt={`Mã QR nộp báo cáo THHPT1 – ${zoomedItem.instructor}`}
+                  alt={`Mã QR nộp báo cáo ${courseCode} – ${zoomedItem.instructor}`}
                   className="w-full h-full object-contain"
                 />
               </div>

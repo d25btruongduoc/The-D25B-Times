@@ -1176,9 +1176,12 @@ export function StudyView({
           {/* Priority Lookup: Tài liệu & Liên kết nhanh + Inline Small Preview Window Below */}
           {(() => {
             const reportSubmissionLinks =
-              activeCourse.id === 'hpt1'
+              activeCourse.id === 'hpt1' || activeCourse.id === 'hpt2'
                 ? activeCourse.links.filter(
-                    (l) => l.kind === 'forms' && l.label.startsWith('Nộp báo cáo THHPT1')
+                    (l) =>
+                      l.kind === 'forms' &&
+                      (l.label.startsWith('Nộp báo cáo THHPT1') ||
+                        l.label.startsWith('Nộp báo cáo THHPT2'))
                   )
                 : [];
             const regularLinks =
@@ -1411,7 +1414,25 @@ export function StudyView({
                 </div>
 
                 {reportSubmissionLinks.length > 0 && (
-                  <ReportQrGrid links={reportSubmissionLinks} />
+                  <ReportQrGrid
+                    links={reportSubmissionLinks}
+                    title={
+                      activeCourse.id === 'hpt2'
+                        ? 'Danh mục các link nộp bài báo cáo THHPT2 lớp D25'
+                        : undefined
+                    }
+                    subtitle={
+                      activeCourse.id === 'hpt2'
+                        ? 'Quét mã QR bằng điện thoại hoặc bấm nút bên dưới để mở Form nộp bài theo giảng viên'
+                        : undefined
+                    }
+                    courseCode={activeCourse.id === 'hpt2' ? 'THHPT2' : 'THHPT1'}
+                    cardHeading={
+                      activeCourse.id === 'hpt2'
+                        ? 'Nộp bài báo cáo TH HPT2'
+                        : 'Nộp bài báo cáo TH HPT1 lớp D25'
+                    }
+                  />
                 )}
               </div>
             );

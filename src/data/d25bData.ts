@@ -1576,9 +1576,10 @@ export const COURSES: CourseItem[] = [
     semesterKey: 'y2-hk2',
     category: 'Chuyên ngành Dược',
     summary:
-      'Học phần Thực Hành - Hoá Phân Tích 2 (THHPT2) dành cho sinh viên Năm 2 – Học kỳ 2: Kho tài liệu Google Drive, Bảng quy định điểm trừ báo cáo TT HPT2 & thang điểm hệ số tương quan R, cùng công cụ Tạo file PDF bài báo cáo TT HPT & KN tích hợp ngay trong trang.',
+      'Học phần Thực Hành - Hoá Phân Tích 2 (THHPT2) dành cho sinh viên Năm 2 – Học kỳ 2: Kho tài liệu Google Drive, 10 Form & mã QR nộp bài theo từng giảng viên, Bảng quy định điểm trừ báo cáo TT HPT2 & thang điểm hệ số tương quan R, cùng công cụ Tạo file PDF bài báo cáo TT HPT & KN tích hợp ngay trong trang.',
     highlights: [
       'Tích hợp sẵn công cụ Tạo file PDF bài báo cáo TT HPT & KN (mở trực tiếp trong cửa sổ nổi ngay trên trang)',
+      'Đủ 10 mã QR & nút link nộp bài báo cáo TH HPT2 trực tiếp theo từng giảng viên hướng dẫn',
       'Đầy đủ Bảng quy định điểm trừ cụ thể báo cáo TT HPT2 (15 lỗi) và Thang điểm trừ theo hệ số tương quan R',
       'Tự động scan ảnh bài làm khi tải lên, hỗ trợ đính kèm và ghép thêm file PDF có sẵn cùng ảnh chụp',
       'Tên file PDF xuất ra tự động đúng mẫu: THHPT2_{Lớp}_{Mã bài}_N{Nhóm}_{STT}_{MSSV}_{Họ tên}.pdf',
@@ -1602,6 +1603,56 @@ export const COURSES: CourseItem[] = [
         label: 'Bảng quy định điểm trừ cụ thể báo cáo TT HPT2 (PDF)',
         url: 'assets/aistudio/BA_NG_QUY__I_NH__IE__M_TRU___CU__THE___BA_O_CA_O_TT_HPT2_353ef8b9.pdf',
         kind: 'docs',
+      },
+      {
+        label: 'Nộp báo cáo THHPT2 – Cô Diệp',
+        url: 'https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=-Miz6oh0D0aitEEurd6ov96xViwXf_pAo-f8dZse-29UODhESDNKSlZSRjlENEhXWElOS0dSR09RRC4u&origin=QRCode',
+        kind: 'forms',
+      },
+      {
+        label: 'Nộp báo cáo THHPT2 – Cô Lạc Thủy',
+        url: 'https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=-Miz6oh0D0aitEEurd6ov96xViwXf_pAo-f8dZse-29UQ1lRQVkzOENGQU5HUVlJNkVUQU9QRFIxNS4u&origin=QRCode',
+        kind: 'forms',
+      },
+      {
+        label: 'Nộp báo cáo THHPT2 – Cô Tú',
+        url: 'https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=-Miz6oh0D0aitEEurd6ov96xViwXf_pAo-f8dZse-29UQjZOTjNQT0FBM1VRTEdSSklBRlpWMFlIMS4u&origin=QRCode',
+        kind: 'forms',
+      },
+      {
+        label: 'Nộp báo cáo THHPT2 – Thầy Trọng Tuấn',
+        url: 'https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=-Miz6oh0D0aitEEurd6ov96xViwXf_pAo-f8dZse-29UMFZOUFJPOFQ2OVJJQUtJRlZFTEJURDEwRy4u&origin=QRCode',
+        kind: 'forms',
+      },
+      {
+        label: 'Nộp báo cáo THHPT2 – Cô Phương',
+        url: 'https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=-Miz6oh0D0aitEEurd6ov96xViwXf_pAo-f8dZse-29UOVdTUDhHNUVHNkpBUFJEU09WU1NNRFE1UC4u&origin=QRCode',
+        kind: 'forms',
+      },
+      {
+        label: 'Nộp báo cáo THHPT2 – Thầy Nam',
+        url: 'https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=-Miz6oh0D0aitEEurd6ov96xViwXf_pAo-f8dZse-29UM0lPUEc0NkFFSVhJSUxZVElERkcwVEY4Sy4u&origin=QRCode',
+        kind: 'forms',
+      },
+      {
+        label: 'Nộp báo cáo THHPT2 – Thầy Việt',
+        url: 'https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=-Miz6oh0D0aitEEurd6ov96xViwXf_pAo-f8dZse-29UM1BRT1M0QUYwWFAzMVFYSzBYOEhWOFZIQy4u&origin=QRCode',
+        kind: 'forms',
+      },
+      {
+        label: 'Nộp báo cáo THHPT2 – Cô Dung',
+        url: 'https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=-Miz6oh0D0aitEEurd6ov96xViwXf_pAo-f8dZse-29URVJYTEpJWFVXVjVSRUVQODNWVFBPNTk3Ni4u&origin=QRCode',
+        kind: 'forms',
+      },
+      {
+        label: 'Nộp báo cáo THHPT2 – Cô Thiên Thanh',
+        url: 'https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=-Miz6oh0D0aitEEurd6ov96xViwXf_pAo-f8dZse-29URDdUNEpUT0lUVkxOMUVCUjNNNUlYVDlHUC4u&origin=QRCode',
+        kind: 'forms',
+      },
+      {
+        label: 'Nộp báo cáo THHPT2 – Thầy Thành',
+        url: 'https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=-Miz6oh0D0aitEEurd6ov96xViwXf_pAo-f8dZse-29UQjZMWVBETUVMWVlRWkZESzZQOUU2VFJXMC4u&origin=QRCode',
+        kind: 'forms',
       },
     ],
   },
