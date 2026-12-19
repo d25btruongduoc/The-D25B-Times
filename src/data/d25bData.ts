@@ -1711,6 +1711,25 @@ export const COURSES: CourseItem[] = [
       },
     ],
   },
+  {
+    id: 'slbmd',
+    name: 'Sinh Lý Bệnh Miễn Dịch',
+    shortCode: 'SLBMD',
+    year: 'year2',
+    semester: 'Năm 2 · Học kỳ 2',
+    semesterKey: 'y2-hk2',
+    category: 'Khoa học cơ bản',
+    summary:
+      'Kho tài liệu học phần Sinh Lý Bệnh Miễn Dịch dành cho sinh viên Năm 2 – Học kỳ 2.',
+    highlights: [],
+    links: [
+      {
+        label: 'Kho tài liệu Sinh Lý Bệnh Miễn Dịch – Google Drive',
+        url: 'https://drive.google.com/drive/folders/12Ba5s26-e57os1PjV4pUcaKdgzND0TDp?usp=drive_link',
+        kind: 'drive',
+      },
+    ],
+  },
 ];
 
 export const DEADLINES: DeadlineTask[] = [
