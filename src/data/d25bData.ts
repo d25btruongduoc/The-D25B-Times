@@ -1715,6 +1715,40 @@ export const COURSES: CourseItem[] = [
 
 export const DEADLINES: DeadlineTask[] = [
   {
+    id: 'ung-cu-bch-doan-truong-duoc-2027',
+    title: 'Mở đăng ký ứng cử Ban Chấp hành Đoàn Trường Dược – Nhiệm kỳ mới',
+    category: 'Hoạt động & ĐRL',
+    dueLabel: '23:59, Chủ nhật, 27/12/2026',
+    eventDate: '2026-12-27',
+    expiresAt: '2026-12-27T23:59:59+07:00',
+    statusLabel: 'Đang mở',
+    audience: 'Sinh viên năm 1 (K26) & năm 2 (K25) — Dược học, Hóa Dược, CNDP',
+    summary:
+      'Ban Thường vụ Đoàn trường mở đợt tuyển chọn sinh viên ưu tú, có trách nhiệm và nhiệt huyết tham gia ứng cử BCH Đoàn Trường Dược nhiệm kỳ mới (Đại hội tháng 01/2027).',
+    details: [
+      'Mục đích: Kiện toàn nhân sự cho Đại hội Đoàn Trường Dược vào tháng 01/2027.',
+      'Đối tượng: Sinh viên năm 1 (K26) và năm 2 (K25) thuộc cả 3 ngành: Dược học, Hóa Dược và Công nghệ Dược phẩm.',
+      'Quy trình tuyển chọn: Vòng 1 (Đánh giá đơn đăng ký) – Vòng 2 (Phỏng vấn trực tiếp).',
+      'Cơ chế nhân sự: Các ứng viên vượt qua Vòng 2 sẽ được giới thiệu ứng cử tại Đại hội. Sinh viên trúng cử trở thành Ủy viên BCH chính thức; sinh viên chưa đủ số phiếu trúng cử được mời làm Cộng tác viên BCH Đoàn – Hội với nhiệm vụ, quyền lợi và cơ hội rèn luyện tương đương thành viên BCH (ĐRL mức 6 điểm nếu hoàn thành nhiệm vụ + điểm BTC chương trình).',
+      'Hạn chót điền đơn: 23:59 phút, Chủ nhật, ngày 27/12/2026.',
+      'Kết quả vòng 1 (dự kiến): Ngày 02/01/2027.',
+      'Vòng phỏng vấn (dự kiến): Ngày 04 hoặc 05/01/2027.',
+    ],
+    links: [
+      {
+        label: 'Link ứng tuyển BCH Đoàn Trường Dược (Microsoft Forms)',
+        url: 'https://forms.cloud.microsoft/r/NgFqdh15zA',
+        kind: 'forms',
+      },
+    ],
+    actionTab: {
+      section: 'handbook',
+      handbookTab: 'admin',
+      label: 'Xem thông báo chi tiết',
+    },
+    externalUrl: 'https://forms.cloud.microsoft/r/NgFqdh15zA',
+  },
+  {
     id: 'drl-hk1-2026-2027',
     title: 'Chấm Điểm rèn luyện Học kỳ 1 Năm học 2026–2027 (BCH Đoàn – Hội Trường Dược)',
     category: 'Hoạt động & ĐRL',
@@ -1803,36 +1837,43 @@ export const DEADLINES: DeadlineTask[] = [
   },
   {
     id: 'dkhp-k26-hk2',
-    title: 'Dự kiến khóa K26 đăng ký học phần HK2 năm học 2026–2027 (Cổng SV UMP)',
+    title: 'Đăng ký học phần HK2 năm học 2026–2027 (Khóa K26: D2026, HD26, CNDP26)',
     category: 'Đăng ký học phần',
-    dueLabel: 'Từ 26/12/2026 (Dự kiến)',
-    eventDate: '2026-12-26',
-    expiresAt: '2026-12-26T23:59:59+07:00',
-    statusLabel: 'Sắp tới',
-    audience: 'Khóa K26 (tham khảo kèm quy định chung HK2 NH 2026–2027)',
+    dueLabel: '19/12/2026 – 23g00 27/12/2026',
+    eventDate: '2026-12-27',
+    expiresAt: '2026-12-27T23:00:00+07:00',
+    statusLabel: 'Đang mở',
+    audience: 'Sinh viên năm nhất K26 (D2026, HD26, CNDP26)',
     summary:
-      'Mốc dự kiến mở cổng đăng ký học phần HK2 NH 2026–2027 cho khóa K26 cùng toàn bộ quy định khối lượng tín chỉ, học phần tiếng Anh và TKB dự kiến từ Phòng KH-ĐT-ĐN.',
+      'Phòng KH-ĐT-ĐN chính thức mở cổng đăng ký học phần HK2 NH 2026–2027 cho SV năm nhất: HD26 từ 09g00 ngày 19/12; D2026 & CNDP26 từ 13g00 ngày 19/12 đến 23g00 ngày 27/12/2026.',
     details: [
-      'Mốc mở cổng dự kiến cho khóa K26: từ ngày 26/12/2026 trên cổng sv.ump.edu.vn.',
+      'D2026: đăng ký từ 13g00 ngày 19/12/2026 (thứ 7) đến 23g00 ngày 27/12/2026.',
+      'HD26: đăng ký từ 09g00 ngày 19/12/2026 (thứ 7) đến 23g00 ngày 27/12/2026.',
+      'CNDP26: đăng ký từ 13g00 ngày 19/12/2026 (thứ 7) đến 23g00 ngày 27/12/2026.',
+      'Khối lượng đăng ký tối thiểu trong học kỳ không ít hơn 2/3 và tối đa không vượt quá 3/2 khối lượng trung bình một học kỳ theo kế hoạch học tập chuẩn.',
+      'Học phần thực tập giảng dạy bằng tiếng Anh (HK2): Thực tập sinh học — Buổi dạy cố định: Sáng thứ 2 — Nhóm: 35, 36.',
+      'Phụ lục văn bằng (bảng điểm toàn khóa được cấp khi tốt nghiệp): ghi ngôn ngữ đào tạo là tiếng Việt (kể cả SV đăng ký một số học phần được giảng dạy bằng tiếng Anh).',
+      'SV đăng ký nhóm học được giảng dạy bằng tiếng Anh, nếu trong quá trình học không theo kịp tiến độ thì có thể chuyển sang các nhóm khác được giảng dạy bằng tiếng Việt.',
+      'Số nhóm giảng dạy bằng tiếng Anh: 01–02 nhóm (mỗi nhóm có 30 SV, ưu tiên SV đăng ký sớm đến khi hết số lượng).',
       'Thời khóa biểu dự kiến tham khảo: file (DỰ KIẾN) TKB HK2_NĂM HỌC 2026-2027 (GỞI SV_02.11.2026).xlsx.',
-      'Quy định đối với D2023, D2024, D2025, HD24, HD25: Khối lượng đăng ký tối thiểu không ít hơn 2/3 và tối đa không vượt quá 3/2 khối lượng trung bình 1 học kỳ theo kế hoạch học tập chuẩn.',
-      'Sinh viên (nguy cơ) bị cảnh báo học tập 2 kỳ liên tiếp hoặc >= 2 lần chỉ nên đăng ký học lại/học cải thiện; SV bị xếp trình độ năm học chỉ được đăng ký học lại/cải thiện.',
-      'Nhóm học phần giảng dạy bằng tiếng Anh: 01–02 nhóm (30 SV/nhóm, ưu tiên đăng ký sớm). Nếu không theo kịp có thể chuyển sang nhóm tiếng Việt; Phụ lục văn bằng toàn khóa vẫn ghi ngôn ngữ đào tạo là tiếng Việt.',
-      'Đối với D2022: Học phần tốt nghiệp (Khóa luận hoặc Cập nhật kiến thức chuyên ngành) = 8 tín chỉ; Học phần tự chọn = 6 tín chỉ (mở lớp tối thiểu 40 SV; Học phần GD liên ngành 2 bắt buộc cho ĐHCN Chăm sóc dược học tại 215 & 217 Hồng Bàng).',
-      'Đối với D2021 trở về trước: Cập nhật kiến thức chuyên ngành D20 = 8 TC, D21 và từ D19 trở về trước = 10 TC; nếu HK2 không mở lại học phần tự chọn bị rớt trước đó có thể đổi sang học phần tự chọn tương đương.',
     ],
     links: [
-      {
-        label: '(DỰ KIẾN) TKB HK2_NĂM HỌC 2026-2027 (.xlsx)',
-        url: 'https://umpedu-my.sharepoint.com/:x:/g/personal/nguyenthithuong_ump_edu_vn/IQDmZQVSe2dnT7ZXAKbbEoy1AWOdQyOICLLf8_q8okv2oL4?e=h3CtQp',
-        kind: 'sheets',
-      },
       {
         label: 'Cổng thông tin Sinh viên (sv.ump.edu.vn)',
         url: 'https://sv.ump.edu.vn',
         kind: 'external',
       },
+      {
+        label: '(DỰ KIẾN) TKB HK2_NĂM HỌC 2026-2027 (.xlsx)',
+        url: 'https://umpedu-my.sharepoint.com/:x:/g/personal/nguyenthithuong_ump_edu_vn/IQDmZQVSe2dnT7ZXAKbbEoy1AWOdQyOICLLf8_q8okv2oL4?e=h3CtQp',
+        kind: 'sheets',
+      },
     ],
+    actionTab: {
+      section: 'handbook',
+      handbookTab: 'admin',
+      label: 'Xem thông báo ĐKHP HK2',
+    },
     externalUrl: 'https://sv.ump.edu.vn',
   },
   {
@@ -1954,6 +1995,47 @@ export const DEADLINES: DeadlineTask[] = [
 // Thông báo các thay đổi chính trên ứng dụng — hiển thị tự động trong 7 ngày
 export const APP_UPDATES: AppUpdateItem[] = [
   {
+    id: 'upd-dkhp-k26-hk2-official-20261219',
+    title: 'Chính thức mở cổng ĐKHP HK2 NH 2026–2027 cho SV năm nhất (D2026, HD26, CNDP26)',
+    category: 'Cẩm nang & Thông báo',
+    updatedAt: '2026-12-19T23:20:00+07:00',
+    ttlDays: 7,
+    summary:
+      'Cập nhật lịch mở cổng chính thức (thay cho mốc dự kiến 26/12): HD26 từ 09g00 ngày 19/12; D2026 & CNDP26 từ 13g00 ngày 19/12 đến 23g00 ngày 27/12/2026.',
+    details: [
+      'D2026 & CNDP26: 13g00 ngày 19/12/2026 (thứ 7) – 23g00 ngày 27/12/2026.',
+      'HD26: 09g00 ngày 19/12/2026 (thứ 7) – 23g00 ngày 27/12/2026.',
+      'Khối lượng đăng ký tối thiểu >= 2/3 và tối đa <= 3/2 khối lượng trung bình 1 học kỳ chuẩn.',
+      'Học phần thực tập tiếng Anh HK2: Thực tập sinh học — Sáng thứ 2 — Nhóm 35, 36 (01–02 nhóm, 30 SV/nhóm; có thể chuyển sang nhóm tiếng Việt nếu không theo kịp; phụ lục văn bằng ghi ngôn ngữ tiếng Việt).',
+    ],
+    target: { section: 'deadline', label: 'Xem mốc ĐKHP K26' },
+    externalUrl: 'https://sv.ump.edu.vn',
+  },
+  {
+    id: 'upd-ung-cu-bch-doan-truong-duoc-20261219',
+    title: 'Mở đăng ký ứng cử Ban Chấp hành Đoàn Trường Dược – Nhiệm kỳ mới',
+    category: 'Cẩm nang & Thông báo',
+    updatedAt: '2026-12-19T21:00:00+07:00',
+    ttlDays: 7,
+    summary:
+      'Tuyển chọn sinh viên K25 & K26 (Dược học, Hóa Dược, CNDP) ứng cử BCH Đoàn Trường Dược nhiệm kỳ mới. Hạn chót điền đơn: 23:59, Chủ nhật, 27/12/2026.',
+    details: [
+      'Đối tượng: Sinh viên năm 1 (K26) và năm 2 (K25) thuộc cả 3 ngành Dược học, Hóa Dược và Công nghệ Dược phẩm.',
+      'Quy trình: Vòng 1 (Đánh giá đơn đăng ký) – Vòng 2 (Phỏng vấn trực tiếp).',
+      'Cơ chế nhân sự: Ứng viên vượt qua Vòng 2 được giới thiệu ứng cử tại Đại hội; trúng cử là Ủy viên BCH chính thức, chưa đủ phiếu được mời làm CTV BCH Đoàn – Hội (ĐRL mức 6 điểm nếu hoàn thành nhiệm vụ + điểm BTC chương trình).',
+      'Hạn chót: 23:59, Chủ nhật, 27/12/2026 · KQ Vòng 1 (dự kiến): 02/01/2027 · Phỏng vấn (dự kiến): 04 hoặc 05/01/2027.',
+    ],
+    links: [
+      {
+        label: 'Link ứng tuyển BCH Đoàn Trường Dược (Microsoft Forms)',
+        url: 'https://forms.cloud.microsoft/r/NgFqdh15zA',
+        kind: 'forms',
+      },
+    ],
+    target: { section: 'deadline', label: 'Mở mục Deadline' },
+    externalUrl: 'https://forms.cloud.microsoft/r/NgFqdh15zA',
+  },
+  {
     id: 'upd-quy-dinh-hoc-phan-ly-thuyet-20261207',
     title: 'Lưu ý từ Phòng KH-ĐT-ĐN: Quy định học phần lý thuyết (K2025 trở về trước & K2026+)',
     category: 'Cẩm nang & Thông báo',
@@ -2033,6 +2115,30 @@ export const APP_UPDATES: AppUpdateItem[] = [
 ];
 
 export const SCHOOL_NOTICES: SchoolNoticeItem[] = [
+  {
+    id: 'notice-ung-cu-bch-doan-truong-duoc-2027',
+    title: 'Mở đăng ký ứng cử Ban Chấp hành Đoàn Trường Dược – Nhiệm kỳ mới',
+    category: 'Hoạt động Trường',
+    dateLabel: 'Hạn chót: 23:59, Chủ nhật, 27/12/2026 · Ban Thường vụ Đoàn Trường Dược',
+    audience: 'Sinh viên năm 1 (K26) và năm 2 (K25) — Dược học, Hóa Dược & CNDP',
+    summary:
+      'Nhằm kiện toàn nhân sự cho Đại hội Đoàn Trường Dược vào tháng 01/2027, Ban Thường vụ Đoàn trường mở đợt tuyển chọn sinh viên ưu tú, có trách nhiệm và nhiệt huyết tham gia ứng cử vào Ban Chấp hành (BCH) nhiệm kỳ mới.',
+    details: [
+      'Nhằm kiện toàn nhân sự cho Đại hội Đoàn Trường Dược vào tháng 01/2027, Ban Thường vụ Đoàn trường mở đợt tuyển chọn sinh viên ưu tú, có trách nhiệm và nhiệt huyết tham gia ứng cử vào Ban Chấp hành (BCH) nhiệm kỳ mới.',
+      '• Đối tượng: Sinh viên năm 1 (K26) và năm 2 (K25) thuộc cả 3 ngành: Dược học, Hóa Dược và Công nghệ Dược phẩm.',
+      '• Quy trình tuyển chọn: Vòng 1 (Đánh giá đơn đăng ký) – Vòng 2 (Phỏng vấn trực tiếp).',
+      '• Cơ chế nhân sự: Các ứng viên vượt qua Vòng 2 sẽ được giới thiệu ứng cử tại Đại hội. Sinh viên trúng cử sẽ trở thành Ủy viên BCH chính thức. Sinh viên chưa đủ số phiếu trúng cử sẽ được mời làm Cộng tác viên BCH Đoàn – Hội với nhiệm vụ, quyền lợi và cơ hội rèn luyện tương đương thành viên BCH (ĐRL mức 6 điểm nếu hoàn thành nhiệm vụ + điểm BTC chương trình).',
+      '• Hạn chót điền đơn: 23:59 phút, Chủ nhật, ngày 27/12/2026.',
+      '• Kết quả vòng 1 dự kiến có ngày 02/01/2027. Vòng phỏng vấn: Dự kiến diễn ra ngày 04 hoặc 05/01/2027.',
+    ],
+    links: [
+      {
+        label: 'Link ứng tuyển BCH Đoàn Trường Dược (Microsoft Forms)',
+        url: 'https://forms.cloud.microsoft/r/NgFqdh15zA',
+        kind: 'forms',
+      },
+    ],
+  },
   {
     id: 'notice-quy-dinh-danh-gia-hoc-phan-ly-thuyet',
     title: 'Phòng KH-ĐT-ĐN nhắc lại quy định học phần lý thuyết (SV từ K2025 trở về trước & học phần K2026+)',
@@ -2152,14 +2258,16 @@ export const SCHOOL_NOTICES: SchoolNoticeItem[] = [
     id: 'notice-dkhp-hk2',
     title: 'Quy định & Thời khóa biểu dự kiến Đăng ký học phần HK2 NH 2026–2027',
     category: 'Học vụ & ĐKHP',
-    dateLabel: 'Cập nhật 02/11/2026 · K26 dự kiến 26/12/2026',
-    audience: 'Toàn thể SV D22, D23, D24, D25, HD24, HD25 & K26',
+    dateLabel: 'Cập nhật 19/12/2026 · K26 mở cổng 19/12 – 23g00 27/12/2026',
+    audience: 'Toàn thể SV D22, D23, D24, D25, HD24, HD25 & K26 (D2026, HD26, CNDP26)',
     summary:
-      'Lưu trữ trọn bộ thông báo ĐKHP HK2 NH 2026–2027 trên cổng sv.ump.edu.vn cùng các lưu ý tín chỉ tốt nghiệp, tự chọn và nhóm giảng dạy tiếng Anh.',
+      'Lưu trữ trọn bộ thông báo ĐKHP HK2 NH 2026–2027 trên cổng sv.ump.edu.vn (đã cập nhật lịch chính thức cho SV năm nhất K26) cùng các lưu ý tín chỉ và nhóm thực tập tiếng Anh.',
     details: [
-      'Khung thời gian đã diễn ra (D22–D25 & HD24–HD25): D24 (07:00 07/11 – 16:00 11/11), D23 (13:00 07/11 – 16:00 11/11), HD24 & HD25 (14:00 08/11 – 16:00 11/11), D22 (08:00 09/11 – 16:00 11/11), D25 (14:00 09/11 – 16:00 11/11). Khóa K26 dự kiến mở ĐKHP HK2 từ ngày 26/12/2026.',
+      'Lịch chính thức dành cho SV năm nhất (K26): HD26 từ 09g00 ngày 19/12/2026 (thứ 7) đến 23g00 ngày 27/12/2026; D2026 & CNDP26 từ 13g00 ngày 19/12/2026 (thứ 7) đến 23g00 ngày 27/12/2026.',
+      'Học phần thực tập giảng dạy bằng tiếng Anh cho SV năm nhất (HK2): Thực tập sinh học — Buổi dạy cố định: Sáng thứ 2 — Nhóm: 35, 36 (01–02 nhóm, mỗi nhóm 30 SV, ưu tiên đăng ký sớm). Nếu không theo kịp tiến độ có thể chuyển sang nhóm tiếng Việt; Phụ lục văn bằng ghi ngôn ngữ đào tạo là tiếng Việt.',
+      'Khung thời gian đã diễn ra (D22–D25 & HD24–HD25): D24 (07:00 07/11 – 16:00 11/11), D23 (13:00 07/11 – 16:00 11/11), HD24 & HD25 (14:00 08/11 – 16:00 11/11), D22 (08:00 09/11 – 16:00 11/11), D25 (14:00 09/11 – 16:00 11/11).',
       '1/ Đối với SV D2022: Học phần tốt nghiệp (Khóa luận hoặc Cập nhật kiến thức chuyên ngành) = 8 tín chỉ; Học phần tự chọn không phân định hướng chuyên ngành = 6 tín chỉ (nếu HK1 đã học Kỹ năng cơ bản trong NCKH Dược — bắt buộc cho làm Khóa luận — thì HK2 đăng ký thêm 2 học phần tự chọn cho đủ 6 TC; ngày 12/11/2026 Phòng rà soát và hủy ngẫu nhiên nếu > 6 TC tự chọn; lớp tự chọn mở khi >= 40 SV). Học phần Giáo dục liên ngành 2 bắt buộc cho ĐHCN Chăm sóc dược, học tại 215 Hồng Bàng (BV ĐHYD) và 217 Hồng Bàng.',
-      '2/ Đối với D2023, D2024, D2025, HD24, HD25: Học phần Giáo dục liên ngành 1 (D2023) học tại Giảng đường 217 Hồng Bàng. Khối lượng đăng ký tối thiểu >= 2/3 và tối đa <= 3/2 khối lượng trung bình một học kỳ theo kế hoạch học tập chuẩn.',
+      '2/ Đối với D2023, D2024, D2025, HD24, HD25 & K26: Học phần Giáo dục liên ngành 1 (D2023) học tại Giảng đường 217 Hồng Bàng. Khối lượng đăng ký tối thiểu >= 2/3 và tối đa <= 3/2 khối lượng trung bình một học kỳ theo kế hoạch học tập chuẩn.',
       'Cảnh báo học tập: SV (nguy cơ) bị cảnh báo 2 kỳ liên tiếp hoặc >= 2 lần chỉ nên đăng ký học lại/cải thiện để tránh bị buộc thôi học; SV bị xếp trình độ năm học chỉ được đăng ký học lại/học cải thiện.',
       'Nhóm giảng dạy bằng tiếng Anh: 01–02 nhóm (30 SV/nhóm, ưu tiên đăng ký sớm); nếu học không kịp tiến độ có thể chuyển sang nhóm tiếng Việt; Phụ lục văn bằng toàn khóa ghi ngôn ngữ đào tạo là tiếng Việt.',
       '3/ Đối với D2021 trở về trước: Cập nhật kiến thức chuyên ngành (Khóa D20: 8 TC; Khóa D21 & từ D19 trở về trước: 10 TC). Học phần tự chọn bị rớt nếu HK2 không mở lớp được phép đổi sang học phần tự chọn tương đương.',
