@@ -53,7 +53,7 @@ interface HandbookViewProps {
 
 const TABS: { id: HandbookTab; label: string }[] = [
   { id: 'campus', label: 'Tân sinh viên & UMPSP' },
-  { id: 'exam', label: 'Khảo thí & Phúc khảo' },
+  { id: 'exam', label: 'Học tập & Khảo thí' },
   { id: 'bhyt', label: 'Khám sức khoẻ & BHYT' },
   { id: 'drl', label: 'Điểm rèn luyện & SV 5 Tốt' },
   { id: 'admin', label: 'Tổ chức lớp & Văn bản' },
@@ -92,6 +92,7 @@ export function HandbookView({ initialTab }: HandbookViewProps) {
   ]);
 
   const [bhytSubTab, setBhytSubTab] = useState<'ksk' | 'bhyt'>('ksk');
+  const [makeupModalOpen, setMakeupModalOpen] = useState(false);
   const [kskCohortFilter, setKskCohortFilter] = useState<
     'ALL' | 'D25' | 'D26' | 'D24' | 'D23' | 'D22' | 'HD_CNDP'
   >('ALL');
@@ -267,43 +268,47 @@ export function HandbookView({ initialTab }: HandbookViewProps) {
         </div>
       )}
 
-      {/* TAB 2: KHẢO THÍ & PHÚC KHẢO */}
+      {/* TAB 2: HỌC TẬP & KHẢO THÍ */}
       {activeTab === 'exam' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            <div className="lg:col-span-7 bg-[#0E1525] border border-slate-800 rounded-xl p-6 sm:p-8 space-y-5">
-              <div>
-                <p className="text-xs uppercase tracking-widest text-amber-300 font-semibold">
-                  Áp dụng cho tất cả các môn thi tại Trường Dược
-                </p>
-                <h2 className="mt-1 font-heading text-2xl sm:text-3xl font-bold text-slate-50">
-                  Quy chế &amp; Cách nộp Đơn xin Phúc khảo điểm thi
-                </h2>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+            {/* Compacted: Quy chế & Cách nộp đơn xin phúc khảo */}
+            <div className="bg-[#0E1525] border border-slate-800 rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-4">
+              <div className="space-y-4">
+                <div>
+                  <p className="text-[11px] uppercase tracking-widest text-amber-300 font-semibold">
+                    Áp dụng cho tất cả các môn thi tại Trường Dược
+                  </p>
+                  <h2 className="mt-1 font-heading text-xl sm:text-2xl font-bold text-slate-50 leading-snug">
+                    Quy chế &amp; Cách nộp Đơn xin Phúc khảo
+                  </h2>
+                </div>
+
+                <ul className="p-4 bg-[#0B1120] border border-slate-800 rounded-lg space-y-2 text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  <li>
+                    <strong className="text-slate-100">Thời hạn:</strong> Trong vòng{' '}
+                    <span className="font-mono font-semibold text-amber-300">07 ngày</span> kể từ ngày công bố điểm.
+                  </li>
+                  <li>
+                    <strong className="text-slate-100">Quy trình (từ 2026):</strong> Nộp trực tiếp tại{' '}
+                    <strong className="text-slate-100">Phòng KH-ĐT-ĐN</strong> (không cần qua lớp trưởng).
+                  </li>
+                  <li>
+                    <strong className="text-slate-100">Địa điểm:</strong>{' '}
+                    <span className="font-medium text-cyan-300">
+                      Sảnh tầng trệt tòa hành chính, một bên Vườn Dược Liệu
+                    </span>{' '}
+                    (đối diện cửa chính).
+                  </li>
+                </ul>
               </div>
 
-              <div className="p-4 bg-[#0B1120] border border-slate-800 rounded-lg space-y-2 text-sm text-slate-300">
-                <p>
-                  <strong className="text-slate-100">Thời hạn áp dụng:</strong> Trong vòng{' '}
-                  <span className="font-mono font-semibold text-amber-300">07 ngày</span> kể từ ngày công bố điểm.
-                </p>
-                <p>
-                  <strong className="text-slate-100">Quy trình từ năm học 2026 trở đi:</strong> Tất cả hồ sơ phúc khảo đều thực hiện trực tiếp thông qua Phòng KH-ĐT-ĐN (không cần qua lớp trưởng).
-                </p>
-                <p>
-                  <strong className="text-slate-100">Địa điểm nộp đơn:</strong> Văn phòng Phòng KH-ĐT-ĐN tại{' '}
-                  <span className="font-medium text-cyan-300">
-                    sảnh tầng trệt tòa hành chính, nằm một bên Vườn Dược Liệu
-                  </span>{' '}
-                  (đi vào sẽ thấy đối diện cửa chính).
-                </p>
-              </div>
-
-              <div className="pt-2">
+              <div className="pt-1 flex flex-wrap items-center gap-2.5">
                 <a
                   href={EXAM_FORMS[0].url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg whitespace-nowrap"
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors whitespace-nowrap"
                 >
                   <FileText className="w-4 h-4" />
                   <span>Tải Đơn xin chấm phúc khảo</span>
@@ -312,34 +317,248 @@ export function HandbookView({ initialTab }: HandbookViewProps) {
               </div>
             </div>
 
-            <div className="lg:col-span-5 bg-[#0E1525] border border-slate-800 rounded-xl p-6">
-              <h3 className="font-heading text-xl font-bold text-slate-50">
-                Biểu mẫu Quy trình Khảo thí ĐHYD TP.HCM
-              </h3>
-              <p className="mt-1 text-xs text-slate-400">
-                Bộ biểu mẫu chính thức đính kèm từ Phòng ĐBCLGD &amp; Khảo thí.
-              </p>
-              <div className="mt-4 divide-y divide-slate-800">
-                {EXAM_FORMS.slice(1).map((form) => (
-                  <a
-                    key={form.title}
-                    href={form.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="py-3.5 flex items-start justify-between gap-3 group"
-                  >
-                    <div>
-                      <p className="text-sm font-medium text-slate-200 group-hover:text-cyan-300">
-                        {form.title}
-                      </p>
-                      <p className="mt-0.5 text-xs text-slate-400">{form.note}</p>
-                    </div>
-                    <ExternalLink className="w-4 h-4 text-slate-500 group-hover:text-cyan-400 shrink-0 mt-0.5" />
-                  </a>
-                ))}
+            {/* New: Hướng dẫn nộp đơn xin học bù thực tập */}
+            <div className="bg-[#0E1525] border border-emerald-500/30 rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-4">
+              <div className="space-y-4">
+                <div>
+                  <p className="text-[11px] uppercase tracking-widest text-emerald-300 font-semibold">
+                    Áp dụng cho các học phần thực tập tại Trường Dược
+                  </p>
+                  <h2 className="mt-1 font-heading text-xl sm:text-2xl font-bold text-slate-50 leading-snug">
+                    Hướng dẫn nộp đơn xin học bù thực tập
+                  </h2>
+                </div>
+
+                <ul className="p-4 bg-[#0B1120] border border-slate-800 rounded-lg space-y-2.5 text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  <li>
+                    <strong className="text-slate-100">Thời hạn nộp đơn:</strong> Nộp trực tiếp về{' '}
+                    <strong className="text-emerald-300">văn phòng bộ môn</strong> phụ trách học phần{' '}
+                    <strong className="text-slate-100">trước giờ lên lớp</strong> buổi thực tập xin nghỉ.
+                  </li>
+                  <li>
+                    <strong className="text-slate-100">Trường hợp đột xuất:</strong> Nộp đơn kèm{' '}
+                    <strong className="text-slate-100">lý do chính đáng</strong> trong{' '}
+                    <span className="font-medium text-amber-300">giờ làm việc ngay trong ngày</span>.
+                  </li>
+                  <li>
+                    <strong className="text-slate-100">Chọn buổi học bù:</strong> Thời gian xin học bù{' '}
+                    <strong className="text-slate-100">không được quá tuần học</strong> của bài thực tập đã xin nghỉ.
+                  </li>
+                  <li className="text-rose-200 bg-rose-500/10 border border-rose-500/25 rounded-md px-3 py-2 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Lưu ý:</strong> Sinh viên học vào <strong>buổi cuối cùng của bài</strong> sẽ{' '}
+                      <strong>không được phép học bù</strong> với bất kỳ lý do nào.
+                    </span>
+                  </li>
+                </ul>
+              </div>
+
+              <div className="pt-1 flex flex-wrap items-center gap-2.5">
+                <a
+                  href="https://drive.google.com/drive/folders/15kPqO3P-mi75eDdOhP3IYiewrPyJibLO?usp=sharing"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <FolderOpen className="w-4 h-4" />
+                  <span>Tải mẫu đơn xin học bù</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setMakeupModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-200 bg-[#0B1120] border border-slate-700 hover:border-emerald-400/60 hover:text-emerald-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>Xem mẫu &amp; Sao chép</span>
+                </button>
               </div>
             </div>
           </div>
+
+          {/* Biểu mẫu Quy trình Khảo thí ĐHYD TP.HCM */}
+          <div className="bg-[#0E1525] border border-slate-800 rounded-xl p-5 sm:p-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
+              <div>
+                <h3 className="font-heading text-lg sm:text-xl font-bold text-slate-50">
+                  Biểu mẫu Quy trình Khảo thí ĐHYD TP.HCM
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  Bộ biểu mẫu chính thức đính kèm từ Phòng ĐBCLGD &amp; Khảo thí.
+                </p>
+              </div>
+            </div>
+            <div className="mt-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {EXAM_FORMS.slice(1).map((form) => (
+                <a
+                  key={form.title}
+                  href={form.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-3.5 rounded-lg bg-[#0B1120] border border-slate-800 hover:border-cyan-500/40 flex items-start justify-between gap-3 group transition-colors"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs sm:text-sm font-medium text-slate-200 group-hover:text-cyan-300 leading-snug">
+                      {form.title}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-400 leading-relaxed">{form.note}</p>
+                  </div>
+                  <ExternalLink className="w-4 h-4 text-slate-500 group-hover:text-cyan-400 shrink-0 mt-0.5" />
+                </a>
+              ))}
+            </div>
+          </div>
+
+          {/* Modal xem trước & sao chép Mẫu Đơn xin học bù */}
+          {makeupModalOpen && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#04070E]/80 backdrop-blur-sm"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="makeup-form-modal-title"
+              onClick={() => setMakeupModalOpen(false)}
+            >
+              <div
+                className="relative w-full max-w-2xl max-h-[88vh] flex flex-col rounded-2xl bg-[#0E1525] border border-emerald-500/40 shadow-2xl overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                  <div>
+                    <h3
+                      id="makeup-form-modal-title"
+                      className="font-heading text-lg font-bold text-slate-50"
+                    >
+                      Mẫu Đơn xin học bù thực tập
+                    </h3>
+                    <p className="text-xs text-slate-400">
+                      Điền đầy đủ thông tin và nộp tại văn phòng bộ môn phụ trách.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMakeupModalOpen(false)}
+                    aria-label="Đóng mẫu đơn"
+                    className="p-2 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
+                  <div className="bg-slate-50 text-slate-900 rounded-xl p-5 sm:p-7 shadow-inner text-xs sm:text-sm leading-relaxed space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-center">
+                      <div>
+                        <p className="font-medium">ĐẠI HỌC Y DƯỢC TPHCM</p>
+                        <p className="font-bold">TRƯỜNG DƯỢC</p>
+                        <div className="w-20 h-px bg-slate-800 mx-auto mt-1" />
+                      </div>
+                      <div>
+                        <p className="font-bold">CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM</p>
+                        <p className="font-semibold underline underline-offset-4">
+                          Độc lập - Tự do - Hạnh phúc
+                        </p>
+                      </div>
+                    </div>
+
+                    <p className="text-right italic pt-2">
+                      TP. Hồ Chí Minh, ngày ## tháng ## năm ####
+                    </p>
+
+                    <h4 className="text-center font-bold text-base sm:text-lg pt-1">
+                      ĐƠN XIN HỌC BÙ
+                    </h4>
+
+                    <div className="space-y-2 pt-1">
+                      <p>
+                        <strong>Kính gửi:</strong> [Học hàm (Thầy/Ths/PGS/…) + Họ và tên giảng viên], quý thầy cô bộ môn [Tên bộ môn].
+                      </p>
+                      <p>
+                        Em tên là: ............................................................ MSSV: .................................
+                      </p>
+                      <p>
+                        Hiện em đang là sinh viên lớp: .......................................... Tổ: ........................
+                      </p>
+                      <p>
+                        Là sinh viên học buổi thực tập [Sáng/Chiều + Ngày thực tập]
+                      </p>
+                      <p>
+                        Nay em làm đơn này kính xin [Học hàm (Thầy/Ths/PGS/…) + Họ và tên giảng viên] cùng quý thầy cô bộ môn [Tên bộ môn] cho em xin được học bù 01 buổi học [Tên học phần].
+                      </p>
+                      <p>Vào [Sáng/Chiều + Ngày thực tập bù]</p>
+                      <p>
+                        Với lý do: ............................................................................................................
+                      </p>
+                      <p className="text-slate-400">
+                        ............................................................................................................................
+                      </p>
+                      <p>
+                        Em kính mong [Học hàm (Thầy/Ths/PGS/…) + Họ và tên giảng viên] cùng quý thầy cô bộ môn xem xét và chấp thuận.
+                      </p>
+                      <p>Em xin trân trọng cảm ơn!</p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-4 text-center pt-4">
+                      <div>
+                        <p className="font-bold">Ý kiến giảng viên bộ môn</p>
+                      </div>
+                      <div>
+                        <p className="font-bold">Kính đơn</p>
+                        <p className="italic text-xs">(ký và ghi rõ họ tên)</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="px-5 py-3.5 border-t border-slate-800 bg-[#0B1120] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href="https://drive.google.com/drive/folders/15kPqO3P-mi75eDdOhP3IYiewrPyJibLO?usp=sharing"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg transition-colors"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                      <span>Mở mẫu đơn trên Drive</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <CopyInlineButton
+                      label="Sao chép văn bản"
+                      text={`ĐẠI HỌC Y DƯỢC TPHCM
+TRƯỜNG DƯỢC
+
+CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM
+Độc lập - Tự do - Hạnh phúc
+
+TP. Hồ Chí Minh, ngày ## tháng ## năm ####
+
+ĐƠN XIN HỌC BÙ
+
+Kính gửi: [Học hàm (Thầy/Ths/PGS/…) + Họ và tên giảng viên], quý thầy cô bộ môn [Tên bộ môn].
+Em tên là: ............................................................ MSSV: .................................
+Hiện em đang là sinh viên lớp: .......................................... Tổ: ........................
+Là sinh viên học buổi thực tập [Sáng/Chiều + Ngày thực tập]
+Nay em làm đơn này kính xin [Học hàm (Thầy/Ths/PGS/…) + Họ và tên giảng viên] cùng quý thầy cô bộ môn [Tên bộ môn] cho em xin được học bù 01 buổi học [Tên học phần].
+Vào [Sáng/Chiều + Ngày thực tập bù]
+Với lý do: ............................................................................................................
+............................................................................................................................
+Em kính mong [Học hàm (Thầy/Ths/PGS/…) + Họ và tên giảng viên] cùng quý thầy cô bộ môn xem xét và chấp thuận.
+Em xin trân trọng cảm ơn!
+
+Ý kiến giảng viên bộ môn          Kính đơn (ký và ghi rõ họ tên)`}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMakeupModalOpen(false)}
+                    className="text-xs font-medium text-slate-400 hover:text-slate-100 px-2 py-1 cursor-pointer"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Nhắc nhở Phòng KH-ĐT-ĐN: Quy định học phần lý thuyết K2025 trở về trước & K2026+ */}
           <section className="bg-[#0E1525] border border-cyan-500/35 rounded-xl p-6 sm:p-8 space-y-5">

@@ -2068,7 +2068,7 @@ export const APP_UPDATES: AppUpdateItem[] = [
       'Học phần < 2 tín chỉ (khóa K2026 trở đi): có thể chỉ có 2 điểm đánh giá — Thi giữa kỳ (30%), Thi cuối kỳ (70%).',
       'Thang điểm 10; phương pháp, hình thức và trọng số chi tiết xem tại đề cương chi tiết trên trang e-learning.',
     ],
-    target: { section: 'handbook', handbookTab: 'exam', label: 'Xem mục Khảo thí & Quy định' },
+    target: { section: 'handbook', handbookTab: 'exam', label: 'Xem mục Học tập & Khảo thí' },
   },
   {
     id: 'upd-drl-hk1-2026-2027',
