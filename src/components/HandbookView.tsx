@@ -52,11 +52,11 @@ interface HandbookViewProps {
 }
 
 const TABS: { id: HandbookTab; label: string }[] = [
-  { id: 'campus', label: 'Tân sinh viên & UMPSP' },
   { id: 'exam', label: 'Học tập & Khảo thí' },
-  { id: 'bhyt', label: 'Khám sức khoẻ & BHYT' },
   { id: 'drl', label: 'Điểm rèn luyện & SV 5 Tốt' },
+  { id: 'bhyt', label: 'Khám sức khoẻ & BHYT' },
   { id: 'admin', label: 'Tổ chức lớp & Văn bản' },
+  { id: 'campus', label: 'Tân sinh viên & UMPSP' },
 ];
 
 function CopyInlineButton({ text, label }: { text: string; label?: string }) {
@@ -83,7 +83,7 @@ function CopyInlineButton({ text, label }: { text: string; label?: string }) {
 }
 
 export function HandbookView({ initialTab }: HandbookViewProps) {
-  const [activeTab, setActiveTab] = useState<HandbookTab>(initialTab || 'campus');
+  const [activeTab, setActiveTab] = useState<HandbookTab>(initialTab || 'exam');
   const [mssv, setMssv] = useState('111250001');
   const [studentName, setStudentName] = useState('NGUYEN VAN A');
   const [expandedNoticeIds, setExpandedNoticeIds] = useState<string[]>([
@@ -117,6 +117,41 @@ export function HandbookView({ initialTab }: HandbookViewProps) {
     if (initialTab) setActiveTab(initialTab);
   }, [initialTab]);
 
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (makeupModalOpen) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target.isContentEditable
+        ) {
+          return;
+        }
+      }
+
+      e.preventDefault();
+      setActiveTab((current) => {
+        const idx = TABS.findIndex((t) => t.id === current);
+        if (idx === -1) return TABS[0].id;
+        const nextIdx =
+          e.key === 'ArrowRight'
+            ? (idx + 1) % TABS.length
+            : (idx - 1 + TABS.length) % TABS.length;
+        return TABS[nextIdx].id;
+      });
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [makeupModalOpen]);
+
   const toggleNotice = (id: string) => {
     setExpandedNoticeIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
@@ -138,21 +173,32 @@ export function HandbookView({ initialTab }: HandbookViewProps) {
       </div>
 
       {/* Sub-navigation Segmented Tabs */}
-      <div className="flex items-center gap-1.5 p-1 bg-[#0E1525] border border-slate-800 rounded-lg overflow-x-auto w-fit max-w-full">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setActiveTab(t.id)}
-            className={`px-3.5 py-2 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === t.id
-                ? 'bg-cyan-400 text-slate-950 font-semibold'
-                : 'text-slate-400 hover:text-slate-100'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Các mục Cẩm nang"
+          className="flex items-center gap-1.5 p-1 bg-[#0E1525] border border-slate-800 rounded-lg overflow-x-auto w-fit max-w-full"
+        >
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === t.id}
+              onClick={() => setActiveTab(t.id)}
+              className={`px-3.5 py-2 text-xs sm:text-sm font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeTab === t.id
+                  ? 'bg-cyan-400 text-slate-950 font-semibold'
+                  : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <p className="hidden sm:block text-xs text-slate-500 font-mono whitespace-nowrap">
+          Nhấn phím ← / → để chuyển mục
+        </p>
       </div>
 
       {/* TAB 1: UMPSP & TÂN SINH VIÊN */}
