@@ -12,6 +12,7 @@ import { LibraryView } from './components/LibraryView';
 import { MemberModal } from './components/MemberModal';
 import { PersonalHomeView } from './components/PersonalHomeView';
 import { PrivacyPolicyModal } from './components/PrivacyPolicyModal';
+import { QuickTasksDrawer } from './components/QuickTasksDrawer';
 import { StudyView } from './components/StudyView';
 import { TermsModal } from './components/TermsModal';
 import { CONTACTS, HandbookTab, isValidScheduleClassCode, NavSection } from './data/d25bData';
@@ -338,6 +339,13 @@ export default function App() {
           />
         )}
       </main>
+
+      <QuickTasksDrawer
+        completedIds={completedDeadlines}
+        onToggleComplete={handleToggleDeadline}
+        onNavigate={handleNavigate}
+        hidden={isMemberModalOpen || isPrivacyModalOpen || isTermsModalOpen}
+      />
 
       <AiChatWidget onNavigate={handleNavigate} />
 

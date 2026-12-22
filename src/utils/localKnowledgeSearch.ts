@@ -16,6 +16,7 @@ import {
   SEARCH_INDEX,
   SearchIndexItem,
 } from '../data/d25bData';
+import { KST_MIDTERM_META, KST_MIDTERM_STUDENTS } from '../data/kstMidtermExamData';
 import {
   buildIndex,
   isGreetingOrThanks,
@@ -301,6 +302,61 @@ export function tryResolveQueryLocally(queryText: string): LocalSearchResolution
   }
 
   const norm = normalizeText(trimmed);
+
+  // 0.5 Instant KST midterm exam SBD / room lookup by MSSV, SBD, or name
+  const mssvMatch = norm.match(/\b(511\d{6})\b/);
+  const sbdMatch = norm.match(/\b([1-4]0\d{3})\b/);
+  const hasKstLookupIntent =
+    Boolean(mssvMatch) ||
+    Boolean(sbdMatch) ||
+    /\b(sbd|so bao danh|phong thi|giang duong)\b/.test(norm);
+
+  if (hasKstLookupIntent) {
+    let matches = KST_MIDTERM_STUDENTS;
+    if (mssvMatch) {
+      matches = matches.filter((s) => s.mssv === mssvMatch[1]);
+    } else if (sbdMatch) {
+      matches = matches.filter((s) => s.sbd === sbdMatch[1]);
+    } else {
+      const nameClean = norm
+        .replace(
+          /\b(tra cuu|tim|xem|cho minh|cho em|sbd|so bao danh|phong thi|giang duong|thi|giua ky|ky sinh trung|ki sinh trung|kst|cua|la|o|dau|nao)\b/g,
+          ' '
+        )
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (nameClean.length >= 2) {
+        matches = matches.filter(
+          (s) =>
+            normalizeText(s.fullName).includes(nameClean) ||
+            normalizeText(s.room) === nameClean
+        );
+      } else {
+        matches = [];
+      }
+    }
+
+    if (matches.length > 0 && matches.length <= 8) {
+      const lines = matches.map(
+        (s) =>
+          `• **${s.fullName}** (${s.className} · MSSV \`${s.mssv}\`)\n  SBD: **${s.sbd}** · Giảng đường: **${s.room}**`
+      );
+      return {
+        handledLocally: true,
+        answerText: `Kết quả tra cứu thi giữa kỳ **Ký sinh trùng** (${KST_MIDTERM_META.dateLabel} · ${KST_MIDTERM_META.location}):\n\n${lines.join('\n\n')}\n\nLưu ý: Có mặt trước **15 phút (7h15)** và mang theo **Thẻ sinh viên**.`,
+        relatedItems: [
+          {
+            id: 'kst-lookup-shortcut',
+            title: 'Kí Sinh Trùng — Tra cứu SBD & Phòng thi',
+            category: 'Học phần',
+            subtitle: '556 SV · 8 giảng đường (GĐ1–GĐ6, GĐ8, GĐ10)',
+            keywords: 'kst ky sinh trung sbd phong thi',
+            target: { section: 'study', courseId: 'kst' },
+          },
+        ],
+      };
+    }
+  }
 
   // 1. Check dedicated campus/procedure rules
   for (const rule of TOPIC_RULES) {

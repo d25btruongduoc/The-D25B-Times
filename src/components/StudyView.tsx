@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   Bookmark,
   BookOpen,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Copy,
   ExternalLink,
   Eye,
@@ -30,6 +33,7 @@ import { getPreviewInfo, resolveAssetUrl } from '../utils/previewUtils';
 import { HoverPreviewCard } from './HoverMiniPreview';
 import { getPtknToolUrl, PdfReportToolModal } from './PdfReportToolModal';
 import { ReportQrGrid } from './ReportQrGrid';
+import { KstExamNoticeSection } from './KstExamNoticeSection';
 
 interface StudyViewProps {
   initialCourseId?: string;
@@ -326,6 +330,9 @@ function Hpt2DeductionRubricSection() {
   );
 }
 
+const TTHCM_FEEDBACK_PDF =
+  '/assets/aistudio/PHAN_HOI_HINH_THUC_THI_GIUA_KI_de72e03c.pdf';
+
 const TTHCM_RUBRIC_PDF =
   'assets/aistudio/Thang__ie__m_sa_n_kha__u_ho_a_2f512073.pdf';
 
@@ -404,43 +411,143 @@ const TTHCM_RUBRIC_ROWS: {
 ];
 
 function TthcmStageRubricSection() {
+  const [showArchivedRubric, setShowArchivedRubric] = useState(false);
+  const feedbackPdfHref = resolveAssetUrl(TTHCM_FEEDBACK_PDF);
   const pdfHref = resolveAssetUrl(TTHCM_RUBRIC_PDF);
 
   return (
-    <div className="bg-[#0B1120] border border-slate-800 rounded-xl overflow-hidden">
-      {/* Header */}
-      <div className="px-4 sm:px-5 py-4 bg-[#070B14] border-b border-slate-800 flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1 min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-mono uppercase tracking-widest text-cyan-400">
-              Phiếu chấm điểm
-            </span>
-            <span className="px-2 py-0.5 text-[11px] font-mono font-semibold bg-cyan-400/15 text-cyan-300 border border-cyan-400/35 rounded">
-              Thang điểm 10,0
-            </span>
-          </div>
-          <h3 className="font-heading text-base sm:text-lg font-bold text-slate-50">
-            Hội thi Diễn văn nghệ – Sân khấu hóa
+    <div className="space-y-4">
+      {/* Official Feedback Notice Banner (21/12/2026) */}
+      <div className="rounded-xl border-2 border-amber-400/60 bg-gradient-to-br from-[#23170A] via-[#121623] to-[#0E1826] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-mono font-bold uppercase tracking-wider bg-amber-400 text-slate-950 rounded">
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span>Phản hồi chính thức · 21/12/2026</span>
+          </span>
+          <span className="text-[11px] font-mono text-slate-400">
+            Khoa Khoa học Cơ bản · BM Lý luận Chính trị
+          </span>
+        </div>
+
+        <div className="space-y-1">
+          <h3 className="font-heading text-base sm:text-lg font-bold text-slate-50 leading-snug">
+            V/v kiến nghị thay đổi hình thức thi giữa kỳ HP Tư tưởng Hồ Chí Minh — Lớp D25B &amp; D25C
           </h3>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            Chủ đề:{' '}
-            <span className="text-cyan-200 font-medium">
-              “cách mạng, tình yêu quê hương đất nước, Tư tưởng Hồ Chí Minh”
-            </span>
+          <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            Kính gửi: Phòng Khoa học – Đào tạo – Đối ngoại, Trường Dược. Thành phần đánh giá giữa kỳ của 2 lớp <strong className="text-slate-100">D25B, D25C</strong> bám sát theo đề cương chi tiết mà Bộ môn Lý luận Chính trị đã cung cấp cho Trường Dược.
           </p>
         </div>
 
-        <a
-          href={pdfHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-medium text-cyan-300 hover:text-white bg-[#0E1525] border border-cyan-500/35 hover:border-cyan-400 rounded-lg transition-colors shrink-0"
-        >
-          <FileText className="w-3.5 h-3.5" />
-          <span>Mở bản PDF gốc</span>
-          <ExternalLink className="w-3 h-3" />
-        </a>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs sm:text-sm">
+          <div className="rounded-lg bg-[#0B1120]/90 border border-rose-500/40 p-4 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-rose-300 font-semibold">
+                Thường xuyên &amp; Giữa kỳ
+              </p>
+              <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 font-mono text-xs font-bold">
+                30%
+              </span>
+            </div>
+            <p className="text-slate-200 leading-relaxed">
+              <strong className="text-rose-300">Không sử dụng hình thức “sân khấu hóa”.</strong> Phải thực hiện theo hình thức: <strong className="text-slate-50">tự luận, trắc nghiệm hoặc tự luận + trắc nghiệm</strong> (có lưu minh chứng bài kiểm tra) để đảm bảo đúng quy định học phần.
+            </p>
+          </div>
+
+          <div className="rounded-lg bg-[#0B1120]/90 border border-cyan-500/35 p-4 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-cyan-300 font-semibold">
+                Đánh giá cuối kỳ
+              </p>
+              <span className="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-200 font-mono text-xs font-bold">
+                70%
+              </span>
+            </div>
+            <p className="text-slate-200 leading-relaxed">
+              Bài kiểm tra tổng kết theo hình thức: <strong className="text-slate-50">tự luận hoặc tự luận + trắc nghiệm</strong>.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <p className="text-[11px] font-mono text-slate-400">
+            Ký tên: Trưởng khoa Khoa học Cơ bản — <span className="text-slate-200">Đặng Văn Hoài</span> (21/12/2026)
+          </p>
+          <a
+            href={feedbackPdfHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <FileText className="w-4 h-4" />
+            <span>Mở công văn phản hồi (PDF)</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </div>
       </div>
+
+      {/* Collapsible Archived Stage Rubric Reference */}
+      <div className="bg-[#0B1120] border border-slate-800 rounded-xl overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowArchivedRubric((prev) => !prev)}
+          aria-expanded={showArchivedRubric}
+          className="w-full px-4 sm:px-5 py-3.5 bg-[#070B14] hover:bg-[#0B1220] flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-0.5 text-[10px] font-mono font-semibold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700 rounded">
+                Lưu trữ tham khảo · Không còn áp dụng
+              </span>
+            </div>
+            <p className="font-heading text-sm sm:text-base font-bold text-slate-300">
+              Phiếu chấm điểm Hội thi Diễn văn nghệ – Sân khấu hóa (cũ)
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-mono text-slate-400 shrink-0">
+            <span>{showArchivedRubric ? 'Ẩn' : 'Xem lại'}</span>
+            {showArchivedRubric ? (
+              <ChevronUp className="w-4 h-4" />
+            ) : (
+              <ChevronDown className="w-4 h-4" />
+            )}
+          </span>
+        </button>
+
+        {showArchivedRubric && (
+          <div className="border-t border-slate-800">
+            {/* Header */}
+            <div className="px-4 sm:px-5 py-4 bg-[#070B14] border-b border-slate-800 flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-mono uppercase tracking-widest text-slate-400">
+                    Phiếu chấm điểm cũ
+                  </span>
+                  <span className="px-2 py-0.5 text-[11px] font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700 rounded">
+                    Thang điểm 10,0
+                  </span>
+                </div>
+                <h3 className="font-heading text-base sm:text-lg font-bold text-slate-200">
+                  Hội thi Diễn văn nghệ – Sân khấu hóa
+                </h3>
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Chủ đề:{' '}
+                  <span className="text-slate-300 font-medium">
+                    “cách mạng, tình yêu quê hương đất nước, Tư tưởng Hồ Chí Minh”
+                  </span>
+                </p>
+              </div>
+
+              <a
+                href={pdfHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-medium text-cyan-300 hover:text-white bg-[#0E1525] border border-cyan-500/35 hover:border-cyan-400 rounded-lg transition-colors shrink-0"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Mở bản PDF gốc</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
 
       {/* Compact Info & Genres Strip */}
       <div className="px-4 sm:px-5 py-3.5 bg-[#090F1D] border-b border-slate-800/80 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
@@ -562,6 +669,9 @@ function TthcmStageRubricSection() {
             </tr>
           </tfoot>
         </table>
+      </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1121,6 +1231,8 @@ export function StudyView({
               {activeCourse.name}
             </h2>
           </div>
+
+          {activeCourse.specialTool === 'kst-exam-notice' && <KstExamNoticeSection />}
 
           {/* Highlighted In-Page Launcher for PDF Report Builder (TT Hóa Phân Tích 1 & 2) */}
           {(activeCourse.specialTool === 'ptkn-pdf-builder' ||

@@ -58,7 +58,8 @@ export interface CourseItem {
     | 'ptn2-checklist'
     | 'chemdraw-notice'
     | 'ptkn-pdf-builder'
-    | 'tthcm-rubric';
+    | 'tthcm-rubric'
+    | 'kst-exam-notice';
   largePreview?: boolean;
   links: ResourceLink[];
 }
@@ -1684,10 +1685,11 @@ export const COURSES: CourseItem[] = [
     semesterKey: 'y2-hk2',
     category: 'Đại cương & GDQPAN',
     summary:
-      'Học phần Tư tưởng Hồ Chí Minh (Năm 2 · Học kỳ 2): Giáo trình 2021 (271 trang, 6 chương) và Phiếu chấm điểm Hội thi Diễn văn nghệ – Sân khấu hóa (thang điểm 10,0 với 6 tiêu chí).',
+      'Cập nhật phản hồi chính thức ngày 21/12/2026 (Khoa KHCB – BM Lý luận Chính trị): thi giữa kỳ (30%) của lớp D25B, D25C KHÔNG sử dụng hình thức “sân khấu hóa”, phải thi tự luận / trắc nghiệm / kết hợp (có lưu minh chứng). Cuối kỳ (70%): tự luận hoặc tự luận + trắc nghiệm.',
     highlights: [
+      'Cập nhật 21/12/2026 — Thường xuyên & Giữa kỳ (30%): KHÔNG dùng “sân khấu hóa”; thực hiện bằng tự luận, trắc nghiệm hoặc tự luận + trắc nghiệm (có lưu minh chứng bài kiểm tra)',
+      'Cập nhật 21/12/2026 — Cuối kỳ (70%): Bài kiểm tra tổng kết (tự luận hoặc tự luận + trắc nghiệm)',
       'Giáo trình Tư tưởng Hồ Chí Minh (hệ không chuyên lý luận chính trị) – Bộ GD&ĐT, NXB Chính trị quốc gia Sự thật (Hà Nội – 2021), 271 trang',
-      'Hội thi Diễn văn nghệ – Sân khấu hóa (thang điểm 10,0): gồm 6 tiêu chí (nội dung tư tưởng 2,0đ · nghệ thuật 2,0đ · giọng hát/diễn xuất 2,0đ · phong cách 1,5đ · sáng tạo 1,5đ · tác động cảm xúc 1,0đ)',
     ],
     chapters: [
       'Chương 1 – Khái niệm, đối tượng, phương pháp nghiên cứu và ý nghĩa học tập môn Tư tưởng Hồ Chí Minh',
@@ -1700,13 +1702,18 @@ export const COURSES: CourseItem[] = [
     specialTool: 'tthcm-rubric',
     links: [
       {
-        label: 'Phiếu chấm điểm Diễn văn nghệ – Sân khấu hóa (PDF)',
-        url: 'assets/aistudio/Thang__ie__m_sa_n_kha__u_ho_a_2f512073.pdf',
+        label: 'Công văn phản hồi hình thức thi GK TTHCM — 21/12/2026 (PDF)',
+        url: '/assets/aistudio/PHAN_HOI_HINH_THUC_THI_GIUA_KI_de72e03c.pdf',
         kind: 'pdf',
       },
       {
         label: 'Giáo trình Tư tưởng Hồ Chí Minh 2021 (PDF – 271 trang)',
         url: 'assets/aistudio/Gi_o_tr_nh_TTHCM_1dadc641.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: 'Phiếu chấm điểm Sân khấu hóa (lưu trữ – không áp dụng cho thi GK D25B, D25C)',
+        url: 'assets/aistudio/Thang__ie__m_sa_n_kha__u_ho_a_2f512073.pdf',
         kind: 'pdf',
       },
     ],
@@ -1730,9 +1737,109 @@ export const COURSES: CourseItem[] = [
       },
     ],
   },
+  {
+    id: 'kst',
+    name: 'Kí Sinh Trùng',
+    shortCode: 'KST',
+    year: 'year2',
+    semester: 'Năm 2 · Học kỳ 2',
+    semesterKey: 'y2-hk2',
+    category: 'Khoa học cơ bản',
+    summary:
+      'Học phần Kí Sinh Trùng (Năm 2 · Học kỳ 2 · Mã HP: 101600002204): kèm thông báo SBD, giảng đường thi giữa kỳ (7h30 ngày 27/12/2026) và bảng tra cứu nhanh cho 556 sinh viên.',
+    highlights: [
+      'Thi giữa kỳ HK2 NH 2026–2027: 7h30 Chủ nhật 27/12/2026 tại Giảng đường Trường Dược (41 Đinh Tiên Hoàng, phường Sài Gòn, TP.HCM)',
+      'Đổi từ Phòng máy 3A, 3B sang Giảng đường GĐ1–GĐ6, GĐ8, GĐ10 do tổ chức kỳ thi thử ĐGNL Hội đồng Y khoa Quốc gia (25–29/12/2026)',
+      'Có mặt trước 15 phút (7h15), mang theo Thẻ sinh viên và tham khảo quy định xử lý vi phạm quy chế thi (2971)',
+    ],
+    specialTool: 'kst-exam-notice',
+    links: [
+      {
+        label: 'Danh sách thi giữa kỳ Ký sinh trùng HK2 NH 2026–2027 (PDF)',
+        url: '/assets/aistudio/DANH_SA_CH_THI_KST_GK_HK2_NH_26-27_e73b4bcc.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '2971_QUY ĐỊNH XỬ LÝ VI PHẠM QUY CHẾ THI (PDF)',
+        url: 'https://umpedu-my.sharepoint.com/:b:/g/personal/ree_sp_ump_edu_vn/ESgJW9Cp_bhMnYgrrF7cYfEBrzXT1GTHdGqeiswuQdaGKA?e=nxqGCd',
+        kind: 'drive',
+      },
+    ],
+  },
 ];
 
 export const DEADLINES: DeadlineTask[] = [
+  {
+    id: 'tthcm-phan-hoi-hinh-thuc-gk-2026',
+    title: 'Thay đổi hình thức thi giữa kỳ HP Tư tưởng Hồ Chí Minh (D25B & D25C) — Không “sân khấu hóa”',
+    category: 'Học vụ & BHYT',
+    dueLabel: 'Công văn ngày 21/12/2026 · Áp dụng HK2 NH 2026–2027',
+    eventDate: '2026-12-21',
+    expiresAt: '2027-01-31T23:59:59+07:00',
+    statusLabel: 'Khẩn cấp',
+    audience: 'Sinh viên Lớp D25B và D25C',
+    summary:
+      'Khoa Khoa học Cơ bản (BM Lý luận Chính trị) phản hồi kiến nghị về hình thức thi giữa kỳ HP Tư tưởng Hồ Chí Minh của 2 lớp D25B, D25C: KHÔNG sử dụng hình thức “sân khấu hóa”; đánh giá thường xuyên/giữa kỳ (30%) phải thực hiện bằng tự luận, trắc nghiệm hoặc kết hợp (có lưu minh chứng bài kiểm tra).',
+    details: [
+      'Đơn vị ban hành: Khoa Khoa học Cơ bản — ĐHYD TP.HCM (Trưởng khoa Đặng Văn Hoài ký ngày 21/12/2026).',
+      'Kính gửi: Phòng Khoa học – Đào tạo – Đối ngoại, Trường Dược.',
+      'Đánh giá thường xuyên, đánh giá giữa kỳ (30%): KHÔNG sử dụng hình thức “sân khấu hóa”; phải thực hiện theo hình thức đánh giá: tự luận, trắc nghiệm hoặc tự luận + trắc nghiệm (có lưu minh chứng bài kiểm tra) để đảm bảo đúng quy định học phần.',
+      'Đánh giá cuối kỳ (70%): Bài kiểm tra tổng kết (tự luận hoặc tự luận + trắc nghiệm).',
+      'Phiếu chấm điểm Hội thi Diễn văn nghệ – Sân khấu hóa trước đó đã được chuyển sang mục lưu trữ tham khảo (không áp dụng cho thi giữa kỳ lớp D25B, D25C).',
+    ],
+    links: [
+      {
+        label: 'Công văn phản hồi hình thức thi giữa kỳ TTHCM (PDF)',
+        url: '/assets/aistudio/PHAN_HOI_HINH_THUC_THI_GIUA_KI_de72e03c.pdf',
+        kind: 'pdf',
+      },
+    ],
+    actionTab: {
+      section: 'study',
+      courseId: 'tthcm',
+      label: 'Mở học phần Tư tưởng Hồ Chí Minh',
+    },
+    externalUrl: '/assets/aistudio/PHAN_HOI_HINH_THUC_THI_GIUA_KI_de72e03c.pdf',
+  },
+  {
+    id: 'kst-gk-hk2-2026-2027',
+    title: 'Thi giữa kỳ HP Ký sinh trùng (HK2 NH 2026–2027) — Đổi sang Giảng đường Trường Dược',
+    category: 'Học vụ & BHYT',
+    dueLabel: '07:30, Chủ nhật, 27/12/2026',
+    eventDate: '2026-12-27',
+    expiresAt: '2026-12-27T09:30:00+07:00',
+    statusLabel: 'Khẩn cấp',
+    audience: 'Sinh viên D25 (556 SV dự thi · GĐ1–GĐ6, GĐ8, GĐ10)',
+    summary:
+      'Thông báo SBD và giảng đường thi giữa kỳ HP Ký sinh trùng (Mã HP: 101600002204): 7h30 Chủ nhật 27/12/2026 tại Giảng đường Trường Dược (41 Đinh Tiên Hoàng, P. Sài Gòn, TP.HCM). Lý do đổi từ Phòng máy 3A, 3B: tổ chức thi thử ĐGNL Hội đồng Y khoa Quốc gia (25–29/12/2026).',
+    details: [
+      'Thời gian: 7h30 ngày 27/12/2026 (Chủ nhật).',
+      'Địa điểm: Giảng đường Trường Dược (41 Đinh Tiên Hoàng, phường Sài Gòn, TP.HCM).',
+      'Phân bổ giảng đường: GĐ1 (10001–10085), GĐ6 (10086–10150), GĐ5 (20001–20090), GĐ10 (20091–20134), GĐ3 (30001–30085), GĐ4 (30086–30124), GĐ2 (40001–40085), GĐ8 (40086–40148).',
+      'SV có mặt trước 15 phút so với giờ thi (7h15) để được gọi tên vào phòng thi.',
+      'Mang theo Thẻ sinh viên.',
+      'Tham khảo lại quy định xử lý vi phạm quy chế thi: 2971_QUY ĐỊNH XỬ LÝ VI PHẠM QUY CHẾ THI.pdf.',
+      'Lý do điều chỉnh giảng đường thi: từ ngày 25/12 đến 29/12/2026 tổ chức kỳ thi thử Đánh giá năng lực Hội đồng Y khoa Quốc gia nên Phòng máy 3A, 3B tạm ngưng sử dụng.',
+    ],
+    links: [
+      {
+        label: 'Danh sách SBD & Giảng đường thi GK KST (PDF)',
+        url: '/assets/aistudio/DANH_SA_CH_THI_KST_GK_HK2_NH_26-27_e73b4bcc.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '2971_QUY ĐỊNH XỬ LÝ VI PHẠM QUY CHẾ THI (PDF)',
+        url: 'https://umpedu-my.sharepoint.com/:b:/g/personal/ree_sp_ump_edu_vn/ESgJW9Cp_bhMnYgrrF7cYfEBrzXT1GTHdGqeiswuQdaGKA?e=nxqGCd',
+        kind: 'drive',
+      },
+    ],
+    actionTab: {
+      section: 'study',
+      courseId: 'kst',
+      label: 'Mở học phần & Tra cứu SBD',
+    },
+    externalUrl: '/assets/aistudio/DANH_SA_CH_THI_KST_GK_HK2_NH_26-27_e73b4bcc.pdf',
+  },
   {
     id: 'ung-cu-bch-doan-truong-duoc-2027',
     title: 'Mở đăng ký ứng cử Ban Chấp hành Đoàn Trường Dược – Nhiệm kỳ mới',
@@ -2014,6 +2121,55 @@ export const DEADLINES: DeadlineTask[] = [
 // Thông báo các thay đổi chính trên ứng dụng — hiển thị tự động trong 7 ngày
 export const APP_UPDATES: AppUpdateItem[] = [
   {
+    id: 'upd-tthcm-gk-format-20261222',
+    title: 'Phản hồi chính thức: HP Tư tưởng Hồ Chí Minh (D25B, D25C) KHÔNG thi giữa kỳ “sân khấu hóa”',
+    category: 'Cập nhật học tập',
+    updatedAt: '2026-12-22T19:30:00+07:00',
+    ttlDays: 7,
+    summary:
+      'Khoa Khoa học Cơ bản (BM Lý luận Chính trị) phản hồi ngày 21/12/2026: thành phần đánh giá thường xuyên & giữa kỳ (30%) phải thi tự luận, trắc nghiệm hoặc tự luận + trắc nghiệm (có lưu minh chứng); cuối kỳ (70%) thi tự luận hoặc tự luận + trắc nghiệm.',
+    details: [
+      'Đánh giá thường xuyên, giữa kỳ (30%): KHÔNG sử dụng hình thức “sân khấu hóa”.',
+      'Đánh giá cuối kỳ (70%): Bài kiểm tra tổng kết (tự luận hoặc tự luận + trắc nghiệm).',
+      'Đã đính kèm công văn PDF ký bởi Trưởng khoa Đặng Văn Hoài và chuyển phiếu chấm điểm sân khấu hóa cũ vào mục lưu trữ tham khảo.',
+    ],
+    links: [
+      {
+        label: 'Công văn phản hồi hình thức thi giữa kỳ TTHCM (PDF)',
+        url: '/assets/aistudio/PHAN_HOI_HINH_THUC_THI_GIUA_KI_de72e03c.pdf',
+        kind: 'pdf',
+      },
+    ],
+    target: { section: 'study', courseId: 'tthcm', label: 'Xem học phần Tư tưởng Hồ Chí Minh' },
+  },
+  {
+    id: 'upd-kst-gk-hk2-20261222',
+    title: 'Thêm học phần Kí Sinh Trùng & Thông báo SBD, giảng đường thi GK (27/12/2026)',
+    category: 'Cập nhật học tập',
+    updatedAt: '2026-12-22T19:00:00+07:00',
+    ttlDays: 7,
+    summary:
+      'Thi giữa kỳ HP Ký sinh trùng: 7h30 Chủ nhật 27/12/2026 tại Giảng đường Trường Dược (41 Đinh Tiên Hoàng) — đã tích hợp bảng tra cứu SBD & phòng thi cho 556 SV.',
+    details: [
+      'Lý do điều chỉnh giảng đường: Từ 25/12 đến 29/12/2026 tổ chức kỳ thi thử Đánh giá năng lực Hội đồng Y khoa Quốc gia nên Phòng máy 3A, 3B tạm ngưng sử dụng.',
+      'Có mặt trước 15 phút (7h15) để gọi tên vào phòng thi và mang theo Thẻ sinh viên.',
+      'Phân bổ 8 giảng đường: GĐ1, GĐ6, GĐ5, GĐ10, GĐ3, GĐ4, GĐ2, GĐ8.',
+    ],
+    links: [
+      {
+        label: 'Danh sách thi giữa kỳ KST (PDF)',
+        url: '/assets/aistudio/DANH_SA_CH_THI_KST_GK_HK2_NH_26-27_e73b4bcc.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '2971_QUY ĐỊNH XỬ LÝ VI PHẠM QUY CHẾ THI (PDF)',
+        url: 'https://umpedu-my.sharepoint.com/:b:/g/personal/ree_sp_ump_edu_vn/ESgJW9Cp_bhMnYgrrF7cYfEBrzXT1GTHdGqeiswuQdaGKA?e=nxqGCd',
+        kind: 'drive',
+      },
+    ],
+    target: { section: 'study', courseId: 'kst', label: 'Tra cứu SBD Kí Sinh Trùng' },
+  },
+  {
     id: 'upd-dkhp-k26-hk2-official-20261219',
     title: 'Chính thức mở cổng ĐKHP HK2 NH 2026–2027 cho SV năm nhất (D2026, HD26, CNDP26)',
     category: 'Cẩm nang & Thông báo',
@@ -2134,6 +2290,60 @@ export const APP_UPDATES: AppUpdateItem[] = [
 ];
 
 export const SCHOOL_NOTICES: SchoolNoticeItem[] = [
+  {
+    id: 'notice-tthcm-phan-hoi-hinh-thuc-gk-2026',
+    title: 'PHẢN HỒI V/v kiến nghị thay đổi hình thức thi giữa kỳ HP Tư tưởng Hồ Chí Minh — Lớp D25B & D25C',
+    category: 'Học vụ & ĐKHP',
+    dateLabel: 'Ngày 21/12/2026 · Khoa Khoa học Cơ bản (BM Lý luận Chính trị)',
+    audience: 'Sinh viên Lớp D25B và D25C',
+    summary:
+      'Bộ môn Lý luận Chính trị phản hồi: đánh giá thường xuyên, giữa kỳ (30%) KHÔNG sử dụng hình thức “sân khấu hóa”; phải thực hiện bằng tự luận, trắc nghiệm hoặc tự luận + trắc nghiệm (có lưu minh chứng bài kiểm tra).',
+    details: [
+      'Kính gửi: Phòng Khoa học – Đào tạo – Đối ngoại, Trường Dược.',
+      'Sau khi nhận được email của Phòng Khoa học – Đào tạo – Đối ngoại của Trường Dược, Bộ môn Lý luận Chính trị phản hồi về môn Tư tưởng Hồ Chí Minh: thành phần đánh giá giữa kỳ của 2 lớp D25B, D25C bám sát theo nội dung trong đề cương chi tiết mà BM đã cung cấp cho Trường Dược.',
+      '• Đánh giá thường xuyên, đánh giá giữa kỳ (30%): không sử dụng hình thức “sân khấu hóa”; phải thực hiện theo hình thức đánh giá: tự luận, trắc nghiệm hoặc tự luận + trắc nghiệm (có lưu minh chứng bài kiểm tra) để đảm bảo đúng quy định học phần.',
+      '• Đánh giá cuối kỳ (70%): Bài kiểm tra tổng kết (tự luận hoặc tự luận + trắc nghiệm).',
+      'Người ký: Trưởng khoa Khoa học Cơ bản — Đặng Văn Hoài (TP.HCM, ngày 21 tháng 12 năm 2026).',
+    ],
+    links: [
+      {
+        label: 'Công văn phản hồi hình thức thi giữa kỳ TTHCM (PDF)',
+        url: '/assets/aistudio/PHAN_HOI_HINH_THUC_THI_GIUA_KI_de72e03c.pdf',
+        kind: 'pdf',
+      },
+    ],
+  },
+  {
+    id: 'notice-kst-gk-hk2-2026-2027',
+    title: 'THÔNG BÁO SỐ BÁO DANH VÀ GIẢNG ĐƯỜNG THI GIỮA KỲ HP KÝ SINH TRÙNG (HK2 NH 26–27)',
+    category: 'Học vụ & ĐKHP',
+    dateLabel: '7h30 Chủ nhật 27/12/2026 · Giảng đường Trường Dược',
+    audience: 'Sinh viên D25 dự thi giữa kỳ HP Ký sinh trùng (556 SV)',
+    summary:
+      'Điều chỉnh địa điểm thi từ Phòng máy 3A, 3B sang Giảng đường Trường Dược (41 Đinh Tiên Hoàng, P. Sài Gòn, TP.HCM) vào 7h30 Chủ nhật 27/12/2026.',
+    details: [
+      'Thời gian: 7h30 ngày 27/12/2026 (Chủ nhật).',
+      'Địa điểm: Giảng đường Trường Dược (41 Đinh Tiên Hoàng, phường Sài Gòn, TP.HCM).',
+      'Ghi chú:',
+      '- SV có mặt trước 15 phút so với giờ thi để được gọi tên vào phòng thi.',
+      '- Mang theo Thẻ sinh viên.',
+      '- Tham khảo lại quy định xử lý vi phạm quy chế thi: 2971_QUY ĐỊNH XỬ LÝ VI PHẠM QUY CHẾ THI.pdf.',
+      'Lý do điều chỉnh Giảng đường thi: từ ngày 25/12 đến 29/12/2026 tổ chức kỳ thi thử Đánh giá năng lực Hội đồng Y khoa Quốc gia nên Phòng máy 3A, 3B tạm ngưng sử dụng.',
+      'Chúc các bạn thi tốt và đạt kết quả cao. Trân trọng!',
+    ],
+    links: [
+      {
+        label: 'Danh sách SBD & Giảng đường thi giữa kỳ KST (PDF)',
+        url: '/assets/aistudio/DANH_SA_CH_THI_KST_GK_HK2_NH_26-27_e73b4bcc.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '2971_QUY ĐỊNH XỬ LÝ VI PHẠM QUY CHẾ THI (PDF)',
+        url: 'https://umpedu-my.sharepoint.com/:b:/g/personal/ree_sp_ump_edu_vn/ESgJW9Cp_bhMnYgrrF7cYfEBrzXT1GTHdGqeiswuQdaGKA?e=nxqGCd',
+        kind: 'drive',
+      },
+    ],
+  },
   {
     id: 'notice-ung-cu-bch-doan-truong-duoc-2027',
     title: 'Mở đăng ký ứng cử Ban Chấp hành Đoàn Trường Dược – Nhiệm kỳ mới',
