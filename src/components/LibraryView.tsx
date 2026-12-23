@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  ArrowRight,
   BookOpen,
   ChevronDown,
   ChevronUp,
@@ -7,6 +8,7 @@ import {
   ExternalLink,
   FileCheck2,
   Mail,
+  MessageSquareQuote,
   Wrench,
 } from 'lucide-react';
 import {
@@ -18,7 +20,7 @@ import { HoverPreviewCard } from './HoverMiniPreview';
 import { LinearRegressionTool } from './LinearRegressionTool';
 import { getPtknToolUrl, PdfReportToolModal } from './PdfReportToolModal';
 
-type LibrarySectionTab = 'all' | 'utilities' | 'books' | 'sharing';
+type LibrarySectionTab = 'utilities' | 'books' | 'sharing';
 type PdfReportMon = 'THHPT1' | 'THHPT2' | 'THKN';
 
 const PDF_MON_OPTIONS: { id: PdfReportMon; label: string; courseTitle: string }[] = [
@@ -28,22 +30,86 @@ const PDF_MON_OPTIONS: { id: PdfReportMon; label: string; courseTitle: string }[
 ];
 
 export function LibraryView() {
-  const [activeTab, setActiveTab] = useState<LibrarySectionTab>('all');
+  const [activeTab, setActiveTab] = useState<LibrarySectionTab | null>(null);
   const [isPdfCardExpanded, setIsPdfCardExpanded] = useState(false);
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
   const [pdfMon, setPdfMon] = useState<PdfReportMon>('THHPT2');
+  const contentAnchorRef = useRef<HTMLDivElement | null>(null);
 
-  const showUtilities = activeTab === 'all' || activeTab === 'utilities';
-  const showBooks = activeTab === 'all' || activeTab === 'books';
-  const showSharing = activeTab === 'all' || activeTab === 'sharing';
+  const showUtilities = activeTab === 'utilities';
+  const showBooks = activeTab === 'books';
+  const showSharing = activeTab === 'sharing';
 
   const activeMonMeta =
     PDF_MON_OPTIONS.find((item) => item.id === pdfMon) ?? PDF_MON_OPTIONS[0];
 
+  const handleSelectSection = (tab: LibrarySectionTab) => {
+    setActiveTab(tab);
+    window.setTimeout(() => {
+      contentAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
+  const navCards: {
+    id: LibrarySectionTab;
+    title: string;
+    subtitle: string;
+    badge: string;
+    icon: typeof Wrench;
+    accentCard: string;
+    accentActive: string;
+    accentIcon: string;
+    accentBadge: string;
+    accentAction: string;
+  }[] = [
+    {
+      id: 'utilities',
+      title: 'Tiện ích',
+      subtitle:
+        'Vẽ đồ thị đường chuẩn (2 mẫu Excel/PDF) và Tạo file PDF bài báo cáo TT HPT & KN.',
+      badge: '2 công cụ',
+      icon: Wrench,
+      accentCard: 'border-emerald-500/35 hover:border-emerald-400/80',
+      accentActive:
+        'border-emerald-400 ring-2 ring-emerald-400/45 bg-gradient-to-br from-emerald-950/60 via-[#0E1826] to-[#08101C]',
+      accentIcon: 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300',
+      accentBadge: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
+      accentAction: 'text-emerald-300',
+    },
+    {
+      id: 'books',
+      title: 'Đầu sách & EBook',
+      subtitle:
+        'Kho đầu sách uy tín, tài liệu điện tử chuyên ngành Dược dưới định hướng Thư viện ĐHYD.',
+      badge: `${LIBRARY_RESOURCES.length} đầu sách`,
+      icon: BookOpen,
+      accentCard: 'border-cyan-500/35 hover:border-cyan-400/80',
+      accentActive:
+        'border-cyan-400 ring-2 ring-cyan-400/45 bg-gradient-to-br from-cyan-950/55 via-[#0E1826] to-[#08101C]',
+      accentIcon: 'bg-cyan-500/15 border-cyan-400/40 text-cyan-300',
+      accentBadge: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35',
+      accentAction: 'text-cyan-300',
+    },
+    {
+      id: 'sharing',
+      title: 'Góc chia sẻ',
+      subtitle:
+        'Nền tảng mô phỏng, video học thuật quốc tế và góc suy ngẫm Y – Dược.',
+      badge: `${EXTERNAL_STUDY_TOOLS.length} nguồn chia sẻ`,
+      icon: MessageSquareQuote,
+      accentCard: 'border-amber-500/35 hover:border-amber-400/80',
+      accentActive:
+        'border-amber-400 ring-2 ring-amber-400/45 bg-gradient-to-br from-amber-950/45 via-[#0E1826] to-[#08101C]',
+      accentIcon: 'bg-amber-500/15 border-amber-400/40 text-amber-300',
+      accentBadge: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
+      accentAction: 'text-amber-300',
+    },
+  ];
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-12">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-10">
       {/* Header */}
-      <section className="space-y-6 pb-8 border-b border-slate-800">
+      <section className="space-y-8 pb-8 border-b border-slate-800">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-3xl">
             <p className="text-xs uppercase tracking-widest text-cyan-400 font-semibold">
@@ -53,7 +119,7 @@ export function LibraryView() {
               Kho đầu sách chính thống, Tiện ích &amp; Góc chia sẻ học thuật
             </h1>
             <p className="mt-3 text-sm sm:text-base text-slate-300 leading-relaxed">
-              Chào mừng quý độc giả đến với Thư viện D25B – ĐHYD TP.HCM, nơi quy tụ những đầu sách uy tín dưới sự định hướng của Thư viện Đại học Y Dược, công cụ tiện ích hỗ trợ thực tập cùng các nguồn học liệu quốc tế chính thống.
+              Chào mừng quý độc giả đến với Thư viện D25B – ĐHYD TP.HCM. Bấm chọn một trong ba mục lớn bên dưới để mở nội dung bạn cần xem.
             </p>
           </div>
 
@@ -72,35 +138,60 @@ export function LibraryView() {
           </div>
         </div>
 
-        {/* Section Filter Bar */}
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          {[
-            { id: 'all' as const, label: 'Tất cả' },
-            { id: 'utilities' as const, label: 'Tiện ích' },
-            { id: 'books' as const, label: 'Đầu sách & EBook' },
-            { id: 'sharing' as const, label: 'Góc chia sẻ' },
-          ].map((tab) => {
-            const isActive = activeTab === tab.id;
+        {/* 3 Large Prominent Section Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          {navCards.map((card) => {
+            const Icon = card.icon;
+            const isSelected = activeTab === card.id;
             return (
               <button
-                key={tab.id}
+                key={card.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition-colors cursor-pointer ${
-                  isActive
-                    ? tab.id === 'utilities'
-                      ? 'bg-emerald-400/20 text-emerald-200 border-emerald-400/50'
-                      : 'bg-cyan-400/20 text-cyan-200 border-cyan-400/50'
-                    : 'bg-[#0E1525] text-slate-300 border-slate-800 hover:border-slate-600 hover:text-slate-100'
+                onClick={() => handleSelectSection(card.id)}
+                aria-pressed={isSelected}
+                className={`group rounded-2xl border p-6 sm:p-7 min-h-[192px] text-left flex flex-col justify-between gap-5 transition-all cursor-pointer shadow-lg ${
+                  isSelected
+                    ? card.accentActive
+                    : `bg-[#0B1220] hover:bg-[#0F192D] ${card.accentCard}`
                 }`}
               >
-                {tab.id === 'utilities' && <Wrench className="w-3.5 h-3.5" />}
-                <span>{tab.label}</span>
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <span
+                      className={`w-12 h-12 rounded-xl border flex items-center justify-center shrink-0 transition-transform group-hover:scale-105 ${card.accentIcon}`}
+                    >
+                      <Icon className="w-6 h-6" />
+                    </span>
+                    <span
+                      className={`px-2.5 py-1 rounded-md border text-[11px] font-mono font-semibold whitespace-nowrap ${card.accentBadge}`}
+                    >
+                      {card.badge}
+                    </span>
+                  </div>
+
+                  <div>
+                    <h2 className="font-heading text-xl sm:text-2xl font-bold text-slate-50">
+                      {card.title}
+                    </h2>
+                    <p className="mt-1.5 text-sm text-slate-300 leading-relaxed">
+                      {card.subtitle}
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  className={`flex items-center gap-1.5 text-sm font-semibold ${card.accentAction}`}
+                >
+                  <span>{isSelected ? 'Đang xem mục này' : 'Mở mục'}</span>
+                  <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+                </div>
               </button>
             );
           })}
         </div>
       </section>
+
+      <div ref={contentAnchorRef} className="scroll-mt-24" />
 
       {/* Major Section: Tiện ích */}
       {showUtilities && (
