@@ -25,8 +25,18 @@ import {
 import {
   DriveAuthExpiredError,
   restoreBackupFromGoogleDrive,
+  restorePdfNotesBackupFromGoogleDrive,
   saveBackupToGoogleDrive,
+  savePdfNotesBackupToGoogleDrive,
 } from '../services/driveBackupService';
+import {
+  clearDevicePdfCache,
+  getDeviceStorageSummary,
+} from '../services/pdfDeviceStorage';
+import {
+  importAllDevicePdfBookStates,
+  loadAllDevicePdfBookStates,
+} from '../services/pdfNotesService';
 import {
   detectAuthProviderId,
   getMemberDisplayLabel,
@@ -158,6 +168,16 @@ export function PersonalHomeView({
   const [driveLink, setDriveLink] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [cachedPdfSummary, setCachedPdfSummary] = useState<{ count: number; bytes: number }>({
+    count: 0,
+    bytes: 0,
+  });
+
+  useEffect(() => {
+    void getDeviceStorageSummary().then((s) => {
+      setCachedPdfSummary({ count: s.cachedPdfCount, bytes: s.cachedPdfBytes });
+    });
+  }, []);
 
   useEffect(() => {
     if (profile) {
@@ -310,6 +330,14 @@ export function PersonalHomeView({
       }
 
       setDriveLink(result.webViewLink);
+
+      // Also back up all PDF notes, Viết ink & page order to separate Drive JSON file
+      const allDeviceNotes = await loadAllDevicePdfBookStates(user.uid);
+      let notesCount = Object.keys(allDeviceNotes).length;
+      if (notesCount > 0) {
+        await savePdfNotesBackupToGoogleDrive(token, allDeviceNotes);
+      }
+
       if (consentAccepted) {
         const providerId = detectAuthProviderId(
           user.providerData.map((p) => p.providerId)
@@ -332,7 +360,11 @@ export function PersonalHomeView({
         setAutoDriveBackup(true);
         onProfileUpdated(saved);
       }
-      setStatusMsg('Đã sao lưu bản dữ liệu học tập lên Google Drive cá nhân của bạn!');
+      setStatusMsg(
+        notesCount > 0
+          ? `Đã sao lưu tiến độ & ${notesCount} bộ ghi chú/nét viết lên Google Drive cá nhân của bạn!`
+          : 'Đã sao lưu bản dữ liệu học tập lên Google Drive cá nhân của bạn!'
+      );
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Không thể sao lưu lên Google Drive.'
@@ -373,7 +405,18 @@ export function PersonalHomeView({
         setBio(backup.personalHome.bio || '');
         setAccentColor(backup.personalHome.accentColor || 'cyan');
       }
-      setStatusMsg('Đã khôi phục toàn bộ tiến độ và tùy chỉnh từ Google Drive của bạn!');
+
+      let restoredBooks = 0;
+      const notesBackup = await restorePdfNotesBackupFromGoogleDrive(token).catch(() => null);
+      if (notesBackup?.books) {
+        restoredBooks = await importAllDevicePdfBookStates(notesBackup.books, user.uid);
+      }
+
+      setStatusMsg(
+        restoredBooks > 0
+          ? `Đã khôi phục tiến độ, tùy chỉnh & ${restoredBooks} bộ ghi chú Viết từ Google Drive!`
+          : 'Đã khôi phục toàn bộ tiến độ và tùy chỉnh từ Google Drive của bạn!'
+      );
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Không thể khôi phục từ Google Drive.'
@@ -693,6 +736,27 @@ export function PersonalHomeView({
                 <ExternalLink className="w-3 h-3" />
               </a>
             )}
+
+            <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+              <span>
+                Đệm PDF trên máy: {cachedPdfSummary.count} tệp (
+                {(cachedPdfSummary.bytes / (1024 * 1024)).toFixed(1)} MB)
+              </span>
+              {cachedPdfSummary.count > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void clearDevicePdfCache().then(() => {
+                      setCachedPdfSummary({ count: 0, bytes: 0 });
+                      setStatusMsg('Đã giải phóng bộ nhớ đệm PDF trên thiết bị (ghi chú vẫn được giữ).');
+                    })
+                  }
+                  className="text-cyan-400 hover:underline cursor-pointer"
+                >
+                  Dọn cache PDF
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Bookmarked Courses & Deadlines Quick Summary */}

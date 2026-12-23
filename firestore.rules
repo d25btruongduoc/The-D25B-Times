@@ -115,6 +115,40 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidPdfBookNotes(data, userId, bookId) {
+      return data.keys().hasAll([
+          'uid',
+          'bookId',
+          'highlightsJson',
+          'notesJson',
+          'lastPage',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'bookId',
+          'highlightsJson',
+          'notesJson',
+          'strokesJson',
+          'textBoxesJson',
+          'pagesJson',
+          'lastPage',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == userId &&
+        data.bookId is string && data.bookId.size() >= 1 && data.bookId.size() <= 128 && data.bookId == bookId &&
+        data.highlightsJson is string && data.highlightsJson.size() <= 120000 &&
+        data.notesJson is string && data.notesJson.size() <= 80000 &&
+        (!('strokesJson' in data) || (data.strokesJson is string && data.strokesJson.size() <= 400000)) &&
+        (!('textBoxesJson' in data) || (data.textBoxesJson is string && data.textBoxesJson.size() <= 120000)) &&
+        (!('pagesJson' in data) || (data.pagesJson is string && data.pagesJson.size() <= 40000)) &&
+        data.lastPage is int && data.lastPage >= 1 && data.lastPage <= 5000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidForumPost(data, postId) {
       return data.keys().hasAll([
           'postId',
@@ -288,6 +322,28 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(userId) && isAdmin();
+
+      // Personal PDF highlights & notes (strictly owner-isolated)
+      match /pdf_notes/{bookId} {
+        allow get: if isValidId(userId) && isValidId(bookId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(bookId) &&
+          isOwner(userId) &&
+          isValidPdfBookNotes(incoming(), userId, bookId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(bookId) &&
+          isOwner(userId) &&
+          isValidPdfBookNotes(incoming(), userId, bookId) &&
+          incoming().uid == existing().uid &&
+          incoming().bookId == existing().bookId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(userId) && isValidId(bookId) && isOwner(userId);
+      }
     }
 
     // 2. Public Community Forum Posts (no PII stored)

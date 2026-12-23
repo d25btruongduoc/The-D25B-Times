@@ -2,6 +2,9 @@ import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
@@ -15,13 +18,14 @@ import {
   EXAM_FORMS,
   EXTERNAL_STUDY_TOOLS,
   HK2_HOLIDAYS,
-  HK2_SCHEDULE_EVENTS,
   LIBRARY_RESOURCES,
   ORIENTATION_DOCS,
   REGISTRATION_WINDOWS,
   SCHEDULE_CLASS_META,
   SCHOOL_NOTICES,
 } from './src/data/d25bData';
+import { HK2_SCHEDULE_EVENTS } from './src/data/hk2ScheduleEventsData';
+import { GPSL_SLIDES_FLAT } from './src/data/gpslSlidesData';
 import {
   buildIndex,
   normalize,
@@ -219,6 +223,125 @@ const limits = createUsageLimits({
 // Cache identical single-turn AI responses for 24h to conserve free-tier quota
 const aiCache = createTtlCache<string>(250, 24 * 60 * 60_000);
 
+// Allowlisted Google Drive assets streamed straight to client with attachment or inline headers
+interface DriveCatalogEntry {
+  folderId: string;
+  fallbackFileId: string;
+  asciiFilename: string;
+  utf8Filename: string;
+  inlineAllowed?: boolean;
+  useDirectFileId?: boolean;
+}
+
+const SLIDE_CATALOG_ENTRIES: Record<string, DriveCatalogEntry> = Object.fromEntries(
+  GPSL_SLIDES_FLAT.map((slide) => [
+    slide.id,
+    {
+      folderId: slide.folderId,
+      fallbackFileId: slide.fileId,
+      asciiFilename: slide.asciiFilename,
+      utf8Filename: slide.utf8Filename,
+      inlineAllowed: true,
+      useDirectFileId: true,
+    },
+  ])
+);
+
+const DRIVE_DOWNLOAD_CATALOG: Record<string, DriveCatalogEntry> = {
+  'gpsl-sinh-ly': {
+    folderId: '19rkoauXY_8Sy9FPEnG-DMdqFQiTCs99V',
+    fallbackFileId: '14DihKUmVQW_LQJj0EZJcADucMsD43iJj',
+    asciiFilename: 'Sinh_ly_hoc_Y_khoa.pdf',
+    utf8Filename: 'Sinh lý học Y khoa.pdf',
+    inlineAllowed: false,
+  },
+  'gpsl-1000-tn': {
+    folderId: '1SXbe6jMs_OL2HjFVw11VyES-EZdQpO-X',
+    fallbackFileId: '1U1LH8TYJ176lX8fUOAeH3L1OXGWrY3ZN',
+    asciiFilename: '1000_cau_trac_nghiem_Sinh_ly_hoc.pdf',
+    utf8Filename: '1000 câu trắc nghiệm Sinh lý học.pdf',
+    inlineAllowed: true,
+  },
+  'gpsl-tn-2022': {
+    folderId: '1H0gqT6eAnson5XaW05rLRryIH7w1gwDY',
+    fallbackFileId: '1lKwH-JIAICnArvoGioqMbmJgjDeQLW0a',
+    asciiFilename: 'Trac_nghiem_Sinh_ly_YDS_2022.pdf',
+    utf8Filename: 'Trắc nghiệm Sinh lý YDS 2022.pdf',
+    inlineAllowed: true,
+  },
+  ...SLIDE_CATALOG_ENTRIES,
+};
+
+const DRIVE_ID_RE = /^[A-Za-z0-9_-]{10,80}$/;
+const DRIVE_FOLDER_CACHE_TTL_MS = 10 * 60_000;
+const DRIVE_DOWNLOAD_LIMIT_PER_MIN = 30;
+const driveFileIdCache = new Map<string, { fileId: string; expiresAt: number }>();
+const driveDownloadHits = new Map<string, number[]>();
+
+function allowDriveDownload(clientKey: string): boolean {
+  const now = Date.now();
+  const windowStart = now - 60_000;
+  const recent = (driveDownloadHits.get(clientKey) || []).filter((t) => t > windowStart);
+  if (recent.length >= DRIVE_DOWNLOAD_LIMIT_PER_MIN) {
+    driveDownloadHits.set(clientKey, recent);
+    return false;
+  }
+  recent.push(now);
+  driveDownloadHits.set(clientKey, recent);
+  return true;
+}
+
+function isAllowedGoogleHost(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === 'drive.google.com' ||
+      host === 'drive.usercontent.google.com' ||
+      host.endsWith('.googleusercontent.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function extractHiddenInput(html: string, name: string): string | null {
+  const re = new RegExp(`name="${name}"\\s+value="([^"]+)"`, 'i');
+  const match = html.match(re);
+  return match ? match[1] : null;
+}
+
+async function resolveLatestDriveFileId(entry: DriveCatalogEntry): Promise<string> {
+  const cached = driveFileIdCache.get(entry.folderId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.fileId;
+  }
+
+  try {
+    const folderUrl = `https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(entry.folderId)}#list`;
+    const folderRes = await fetch(folderUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (folderRes.ok) {
+      const html = await folderRes.text();
+      const match = html.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]{10,80})/);
+      if (match && DRIVE_ID_RE.test(match[1])) {
+        driveFileIdCache.set(entry.folderId, {
+          fileId: match[1],
+          expiresAt: Date.now() + DRIVE_FOLDER_CACHE_TTL_MS,
+        });
+        return match[1];
+      }
+    }
+  } catch (err) {
+    console.warn('[drive-download] Folder lookup fallback:', err instanceof Error ? err.message : err);
+  }
+
+  return entry.fallbackFileId;
+}
+
 function getClientKey(req: Request): string {
   const forwarded = req.headers['x-forwarded-for'];
   const raw = Array.isArray(forwarded)
@@ -281,7 +404,18 @@ async function startServer() {
   app.set('trust proxy', TRUST_PROXY_HOPS);
   app.use(express.json({ limit: '64kb' }));
 
-  const sweepTimer = setInterval(() => limits.sweep(), 10 * 60_000);
+  const sweepTimer = setInterval(() => {
+    limits.sweep();
+    const cutoff = Date.now() - 60_000;
+    for (const [key, times] of driveDownloadHits.entries()) {
+      const kept = times.filter((t) => t > cutoff);
+      if (kept.length === 0) {
+        driveDownloadHits.delete(key);
+      } else {
+        driveDownloadHits.set(key, kept);
+      }
+    }
+  }, 10 * 60_000);
   (sweepTimer as unknown as { unref?: () => void }).unref?.();
 
   // Runtime public Firebase client configuration endpoint (keeps keys out of Git)
@@ -298,6 +432,215 @@ async function startServer() {
   app.get('/api/ai-quota', (req: Request, res: Response) => {
     const clientKey = getClientKey(req);
     res.json(limits.peek(clientKey));
+  });
+
+  async function streamDriveAsset(
+    req: Request,
+    res: Response,
+    entry: DriveCatalogEntry,
+    disposition: 'attachment' | 'inline'
+  ): Promise<void> {
+    const clientKey = getClientKey(req);
+    if (!allowDriveDownload(clientKey)) {
+      res.status(429).json({
+        error: 'Bạn thao tác tải quá nhanh. Vui lòng đợi một phút rồi thử lại.',
+      });
+      return;
+    }
+
+    const abortController = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
+    };
+    res.on('close', onClose);
+
+    try {
+      const fileId = entry.useDirectFileId
+        ? entry.fallbackFileId
+        : await resolveLatestDriveFileId(entry);
+      if (!DRIVE_ID_RE.test(fileId)) {
+        res.status(502).json({ error: 'Mã tệp Drive không hợp lệ.' });
+        return;
+      }
+
+      const baseUrl = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download`;
+      let upstream = await fetch(baseUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        redirect: 'follow',
+        signal: abortController.signal,
+      });
+
+      if (!isAllowedGoogleHost(upstream.url || baseUrl)) {
+        await upstream.body?.cancel();
+        res.status(502).json({ error: 'Nguồn tải chuyển hướng không hợp lệ.' });
+        return;
+      }
+
+      const initialType = (upstream.headers.get('content-type') || '').toLowerCase();
+      if (upstream.ok && initialType.includes('text/html')) {
+        const html = await upstream.text();
+        const confirm = extractHiddenInput(html, 'confirm') || 't';
+        const uuid = extractHiddenInput(html, 'uuid');
+        const setCookies =
+          typeof upstream.headers.getSetCookie === 'function'
+            ? upstream.headers.getSetCookie()
+            : [];
+        const cookieHeader = setCookies.map((c) => c.split(';')[0]).filter(Boolean).join('; ');
+
+        const confirmUrl = new URL('https://drive.usercontent.google.com/download');
+        confirmUrl.searchParams.set('id', fileId);
+        confirmUrl.searchParams.set('export', 'download');
+        confirmUrl.searchParams.set('confirm', confirm);
+        if (uuid) {
+          confirmUrl.searchParams.set('uuid', uuid);
+        }
+
+        const headers: Record<string, string> = { 'User-Agent': 'Mozilla/5.0' };
+        if (cookieHeader) {
+          headers.Cookie = cookieHeader;
+        }
+
+        upstream = await fetch(confirmUrl.toString(), {
+          headers,
+          redirect: 'follow',
+          signal: abortController.signal,
+        });
+
+        if (!isAllowedGoogleHost(upstream.url || confirmUrl.toString())) {
+          await upstream.body?.cancel();
+          res.status(502).json({ error: 'Nguồn tải chuyển hướng không hợp lệ.' });
+          return;
+        }
+      }
+
+      const finalType = (upstream.headers.get('content-type') || '').toLowerCase();
+      if (!upstream.ok || !upstream.body || finalType.includes('text/html')) {
+        await upstream.body?.cancel();
+        res.status(502).json({
+          error: 'Google Drive chưa trả về tệp PDF hợp lệ. Vui lòng thử lại sau ít phút.',
+        });
+        return;
+      }
+
+      const contentLength = upstream.headers.get('content-length');
+      const safeContentType =
+        disposition === 'inline'
+          ? 'application/pdf'
+          : finalType && !finalType.includes('text/')
+            ? finalType.split(';')[0]
+            : 'application/pdf';
+
+      res.status(200);
+      res.setHeader('Content-Type', safeContentType);
+      res.setHeader(
+        'Content-Disposition',
+        `${disposition}; filename="${entry.asciiFilename}"; filename*=UTF-8''${encodeURIComponent(entry.utf8Filename)}`
+      );
+      if (contentLength && /^\d+$/.test(contentLength)) {
+        res.setHeader('Content-Length', contentLength);
+      }
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader(
+        'Cache-Control',
+        disposition === 'inline' ? 'private, max-age=3600' : 'no-store'
+      );
+
+      await pipeline(Readable.fromWeb(upstream.body as unknown as NodeReadableStream), res);
+    } catch (err) {
+      if (abortController.signal.aborted) {
+        return;
+      }
+      console.error('[api/drive-asset] Error:', err instanceof Error ? err.message : err);
+      if (!res.headersSent) {
+        res.status(502).json({ error: 'Không thể kết nối tới tệp trên Google Drive lúc này.' });
+      } else {
+        res.end();
+      }
+    } finally {
+      res.off('close', onClose);
+    }
+  }
+
+  // Allowlisted direct download proxy for large Google Drive PDFs (bypasses virus-scan confirm screen)
+  app.get('/api/drive-download/:key', async (req: Request, res: Response) => {
+    const key = typeof req.params.key === 'string' ? req.params.key : '';
+    const entry = Object.prototype.hasOwnProperty.call(DRIVE_DOWNLOAD_CATALOG, key)
+      ? DRIVE_DOWNLOAD_CATALOG[key]
+      : undefined;
+    if (!entry) {
+      res.status(404).json({ error: 'Không tìm thấy tệp tải xuống.' });
+      return;
+    }
+    await streamDriveAsset(req, res, entry, 'attachment');
+  });
+
+  // Allowlisted inline PDF streaming route for the built-in interactive reader
+  app.get('/api/drive-pdf/:key', async (req: Request, res: Response) => {
+    const key = typeof req.params.key === 'string' ? req.params.key : '';
+    const entry = Object.prototype.hasOwnProperty.call(DRIVE_DOWNLOAD_CATALOG, key)
+      ? DRIVE_DOWNLOAD_CATALOG[key]
+      : undefined;
+    if (!entry || !entry.inlineAllowed) {
+      res.status(404).json({ error: 'Không tìm thấy tệp đọc trực tiếp.' });
+      return;
+    }
+    await streamDriveAsset(req, res, entry, 'inline');
+  });
+
+  // Allowlisted page-1 thumbnail proxy for slide PDF cards
+  app.get('/api/drive-thumb/:key', async (req: Request, res: Response) => {
+    const key = typeof req.params.key === 'string' ? req.params.key : '';
+    const entry = Object.prototype.hasOwnProperty.call(DRIVE_DOWNLOAD_CATALOG, key)
+      ? DRIVE_DOWNLOAD_CATALOG[key]
+      : undefined;
+    if (!entry || !entry.inlineAllowed) {
+      res.status(404).json({ error: 'Không tìm thấy ảnh bìa.' });
+      return;
+    }
+
+    try {
+      const fileId = entry.useDirectFileId
+        ? entry.fallbackFileId
+        : await resolveLatestDriveFileId(entry);
+      if (!DRIVE_ID_RE.test(fileId)) {
+        res.status(502).json({ error: 'Mã tệp Drive không hợp lệ.' });
+        return;
+      }
+
+      const thumbUrl = `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w480`;
+      const upstream = await fetch(thumbUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        redirect: 'follow',
+        signal: AbortSignal.timeout(10000),
+      });
+
+      if (!isAllowedGoogleHost(upstream.url || thumbUrl) || !upstream.ok || !upstream.body) {
+        await upstream.body?.cancel();
+        res.status(502).json({ error: 'Không lấy được ảnh xem trước.' });
+        return;
+      }
+
+      const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.startsWith('image/')) {
+        await upstream.body?.cancel();
+        res.status(502).json({ error: 'Định dạng ảnh xem trước không hợp lệ.' });
+        return;
+      }
+
+      res.status(200);
+      res.setHeader('Content-Type', contentType.split(';')[0]);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+
+      await pipeline(Readable.fromWeb(upstream.body as unknown as NodeReadableStream), res);
+    } catch (err) {
+      console.warn('[api/drive-thumb] Error:', err instanceof Error ? err.message : err);
+      if (!res.headersSent) {
+        res.status(502).json({ error: 'Lỗi tải ảnh xem trước.' });
+      }
+    }
   });
 
   app.post('/api/chat', async (req: Request, res: Response) => {

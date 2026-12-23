@@ -1,37 +1,70 @@
-import { useEffect, useRef, useState } from 'react';
-import { User } from 'firebase/auth';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import { ExternalLink, Snowflake } from 'lucide-react';
-import { AiChatWidget } from './components/AiChatWidget';
-import { HollyAccent, SnowfallOverlay } from './components/ChristmasDecor';
-import { DeadlineView } from './components/DeadlineView';
-import { ForumView } from './components/ForumView';
-import { HandbookView } from './components/HandbookView';
+import { HollyAccent } from './components/ChristmasDecor';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
-import { LibraryView } from './components/LibraryView';
-import { MemberModal } from './components/MemberModal';
-import { PersonalHomeView } from './components/PersonalHomeView';
-import { PrivacyPolicyModal } from './components/PrivacyPolicyModal';
-import { QuickTasksDrawer } from './components/QuickTasksDrawer';
-import { StudyView } from './components/StudyView';
-import { TermsModal } from './components/TermsModal';
 import { CONTACTS, HandbookTab, isValidScheduleClassCode, NavSection } from './data/d25bData';
-import { getCachedDriveAccessToken, subscribeAuthState } from './firebase';
-import { saveBackupToGoogleDrive } from './services/driveBackupService';
-import {
-  getMemberDisplayLabel,
-  getMemberProfile,
-  MemberProfile,
-  PreferredScheduleClass,
-  syncMemberActivityBackup,
-} from './services/memberService';
+import { usePriorityStage } from './hooks/usePriorityStage';
+import type { MemberProfile, PreferredScheduleClass } from './services/memberService';
+
+const SnowfallOverlay = lazy(() =>
+  import('./components/ChristmasDecor').then((m) => ({ default: m.SnowfallOverlay }))
+);
+const QuickTasksDrawer = lazy(() =>
+  import('./components/QuickTasksDrawer').then((m) => ({ default: m.QuickTasksDrawer }))
+);
+const AiChatWidget = lazy(() =>
+  import('./components/AiChatWidget').then((m) => ({ default: m.AiChatWidget }))
+);
+const MemberModal = lazy(() =>
+  import('./components/MemberModal').then((m) => ({ default: m.MemberModal }))
+);
+const PrivacyPolicyModal = lazy(() =>
+  import('./components/PrivacyPolicyModal').then((m) => ({ default: m.PrivacyPolicyModal }))
+);
+const TermsModal = lazy(() =>
+  import('./components/TermsModal').then((m) => ({ default: m.TermsModal }))
+);
+
+const StudyView = lazy(() =>
+  import('./components/StudyView').then((m) => ({ default: m.StudyView }))
+);
+const DeadlineView = lazy(() =>
+  import('./components/DeadlineView').then((m) => ({ default: m.DeadlineView }))
+);
+const HandbookView = lazy(() =>
+  import('./components/HandbookView').then((m) => ({ default: m.HandbookView }))
+);
+const LibraryView = lazy(() =>
+  import('./components/LibraryView').then((m) => ({ default: m.LibraryView }))
+);
+const ForumView = lazy(() =>
+  import('./components/ForumView').then((m) => ({ default: m.ForumView }))
+);
+const PersonalHomeView = lazy(() =>
+  import('./components/PersonalHomeView').then((m) => ({ default: m.PersonalHomeView }))
+);
 
 const STORAGE_KEY = 'd25b_completed_deadlines_v1';
 const BOOKMARKS_KEY = 'd25b_bookmarked_courses_v1';
 const PREFERRED_CLASS_KEY = 'd25b_preferred_class_v1';
 const SNOW_ENABLED_KEY = 'd25b_christmas_snow_v1';
 
+function resolveMemberLabel(
+  profile: MemberProfile | null,
+  fallbackEmail?: string | null,
+  fallbackGoogleName?: string | null
+): string {
+  if (profile?.customName?.trim()) return profile.customName.trim();
+  if (fallbackGoogleName?.trim()) return fallbackGoogleName.trim();
+  if (profile?.email) return profile.email.split('@')[0];
+  if (fallbackEmail) return fallbackEmail.split('@')[0];
+  return 'Thành viên';
+}
+
 export default function App() {
+  const priorityStage = usePriorityStage();
   const [activeSection, setActiveSection] = useState<NavSection>('home');
   const [selectedCourseId, setSelectedCourseId] = useState<string | undefined>(undefined);
   const [selectedHandbookTab, setSelectedHandbookTab] = useState<HandbookTab>('campus');
@@ -130,44 +163,64 @@ export default function App() {
     }
   }, [snowEnabled]);
 
-  // Listen to Firebase Auth state & load verified member cloud profile
+  // Priority Stage 3 (or immediate if user opens account/profile/forum): subscribe to Firebase Auth & profile
+  const shouldConnectAuth =
+    priorityStage >= 3 ||
+    isMemberModalOpen ||
+    activeSection === 'profile' ||
+    activeSection === 'forum';
+
   useEffect(() => {
-    const unsubscribe = subscribeAuthState((user) => {
-      setCurrentUser(user);
-      if (!user) {
-        setMemberProfile(null);
-        hasHydratedCloudRef.current = false;
-        return;
-      }
-      if (!user.emailVerified) {
-        setMemberProfile(null);
-        return;
-      }
-      void getMemberProfile(user.uid)
-        .then((loaded) => {
-          setMemberProfile(loaded);
-          if (loaded?.consentAccepted) {
-            setConsentAccepted(true);
+    if (!shouldConnectAuth) return;
+    let cancelled = false;
+    let unsubscribe: (() => void) | null = null;
+
+    void Promise.all([import('./firebase'), import('./services/memberService')]).then(
+      ([{ subscribeAuthState }, { getMemberProfile }]) => {
+        if (cancelled) return;
+        unsubscribe = subscribeAuthState((user) => {
+          setCurrentUser(user);
+          if (!user) {
+            setMemberProfile(null);
+            hasHydratedCloudRef.current = false;
+            return;
           }
-          if (loaded && !hasHydratedCloudRef.current) {
-            hasHydratedCloudRef.current = true;
-            setCompletedDeadlines((prev) =>
-              Array.from(new Set([...prev, ...(loaded.completedDeadlineIds || [])])).slice(0, 150)
-            );
-            setBookmarkedCourseIds((prev) =>
-              Array.from(new Set([...prev, ...(loaded.bookmarkedCourseIds || [])])).slice(0, 80)
-            );
-            setPreferredClass((prev) =>
-              prev === 'ALL' && loaded.preferredClass ? loaded.preferredClass : prev
-            );
+          if (!user.emailVerified) {
+            setMemberProfile(null);
+            return;
           }
-        })
-        .catch(() => {
-          // Handled cleanly via handleFirestoreError logs
+          void getMemberProfile(user.uid)
+            .then((loaded) => {
+              if (cancelled) return;
+              setMemberProfile(loaded);
+              if (loaded?.consentAccepted) {
+                setConsentAccepted(true);
+              }
+              if (loaded && !hasHydratedCloudRef.current) {
+                hasHydratedCloudRef.current = true;
+                setCompletedDeadlines((prev) =>
+                  Array.from(new Set([...prev, ...(loaded.completedDeadlineIds || [])])).slice(0, 150)
+                );
+                setBookmarkedCourseIds((prev) =>
+                  Array.from(new Set([...prev, ...(loaded.bookmarkedCourseIds || [])])).slice(0, 80)
+                );
+                setPreferredClass((prev) =>
+                  prev === 'ALL' && loaded.preferredClass ? loaded.preferredClass : prev
+                );
+              }
+            })
+            .catch(() => {
+              // Handled cleanly via handleFirestoreError logs
+            });
         });
-    });
-    return () => unsubscribe();
-  }, []);
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      unsubscribe?.();
+    };
+  }, [shouldConnectAuth]);
 
   // Debounced automatic activity backup to Firestore when signed in & consented
   useEffect(() => {
@@ -183,6 +236,13 @@ export default function App() {
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
+          const [{ getCachedDriveAccessToken }, { syncMemberActivityBackup }, { saveBackupToGoogleDrive }] =
+            await Promise.all([
+              import('./firebase'),
+              import('./services/memberService'),
+              import('./services/driveBackupService'),
+            ]);
+
           await syncMemberActivityBackup(currentUser.uid, {
             completedDeadlineIds: completedDeadlines,
             bookmarkedCourseIds,
@@ -264,13 +324,17 @@ export default function App() {
   };
 
   const memberLabel = currentUser
-    ? getMemberDisplayLabel(memberProfile, currentUser.email, currentUser.displayName)
+    ? resolveMemberLabel(memberProfile, currentUser.email, currentUser.displayName)
     : null;
   const memberAvatar = memberProfile?.avatarUrl || currentUser?.photoURL || '';
 
   return (
     <div className="min-h-screen flex flex-col bg-[#070B14] text-slate-100 tech-grid-bg relative">
-      <SnowfallOverlay enabled={snowEnabled} />
+      {priorityStage >= 2 && snowEnabled && (
+        <Suspense fallback={null}>
+          <SnowfallOverlay enabled={snowEnabled} />
+        </Suspense>
+      )}
       <Header
         activeSection={activeSection}
         onNavigate={(section) => handleNavigate(section)}
@@ -283,6 +347,7 @@ export default function App() {
       <main className="flex-1">
         {activeSection === 'home' && (
           <HomeView
+            priorityStage={priorityStage}
             onNavigate={handleNavigate}
             completedDeadlines={completedDeadlines}
             preferredClass={preferredClass}
@@ -290,95 +355,121 @@ export default function App() {
           />
         )}
 
-        {activeSection === 'study' && (
-          <StudyView
-            initialCourseId={selectedCourseId}
-            bookmarkedCourseIds={bookmarkedCourseIds}
-            onToggleBookmarkCourse={handleToggleBookmarkCourse}
-          />
-        )}
+        <Suspense
+          fallback={
+            <div className="min-h-[50vh] flex items-center justify-center text-sm text-slate-400">
+              Đang tải nội dung...
+            </div>
+          }
+        >
+          {activeSection === 'study' && (
+            <StudyView
+              initialCourseId={selectedCourseId}
+              bookmarkedCourseIds={bookmarkedCourseIds}
+              onToggleBookmarkCourse={handleToggleBookmarkCourse}
+              user={currentUser}
+              autoDriveBackup={Boolean(memberProfile?.autoDriveBackup)}
+              onOpenMemberModal={() => setIsMemberModalOpen(true)}
+            />
+          )}
 
-        {activeSection === 'deadline' && (
-          <DeadlineView
+          {activeSection === 'deadline' && (
+            <DeadlineView
+              completedIds={completedDeadlines}
+              onToggleComplete={handleToggleDeadline}
+              preferredClass={preferredClass}
+              onChangePreferredClass={setPreferredClass}
+              onNavigate={handleNavigate}
+            />
+          )}
+
+          {activeSection === 'handbook' && (
+            <HandbookView initialTab={selectedHandbookTab} />
+          )}
+
+          {activeSection === 'library' && <LibraryView />}
+
+          {activeSection === 'forum' && (
+            <ForumView
+              user={currentUser}
+              profile={memberProfile}
+              onOpenMemberModal={() => setIsMemberModalOpen(true)}
+            />
+          )}
+
+          {activeSection === 'profile' && (
+            <PersonalHomeView
+              user={currentUser}
+              profile={memberProfile}
+              onProfileUpdated={setMemberProfile}
+              consentAccepted={consentAccepted}
+              onChangeConsent={setConsentAccepted}
+              onOpenPrivacyPolicy={() => setIsPrivacyModalOpen(true)}
+              onOpenMemberModal={() => setIsMemberModalOpen(true)}
+              completedDeadlineIds={completedDeadlines}
+              bookmarkedCourseIds={bookmarkedCourseIds}
+              preferredClass={preferredClass}
+              onRestoreActivity={handleRestoreCloudActivity}
+              onNavigate={(section, opts) => handleNavigate(section, opts)}
+            />
+          )}
+        </Suspense>
+      </main>
+
+      {priorityStage >= 3 && (
+        <Suspense fallback={null}>
+          <QuickTasksDrawer
             completedIds={completedDeadlines}
             onToggleComplete={handleToggleDeadline}
-            preferredClass={preferredClass}
-            onChangePreferredClass={setPreferredClass}
             onNavigate={handleNavigate}
+            hidden={isMemberModalOpen || isPrivacyModalOpen || isTermsModalOpen}
           />
-        )}
+          <AiChatWidget onNavigate={handleNavigate} />
+        </Suspense>
+      )}
 
-        {activeSection === 'handbook' && (
-          <HandbookView initialTab={selectedHandbookTab} />
-        )}
-
-        {activeSection === 'library' && <LibraryView />}
-
-        {activeSection === 'forum' && (
-          <ForumView
-            user={currentUser}
-            profile={memberProfile}
-            onOpenMemberModal={() => setIsMemberModalOpen(true)}
-          />
-        )}
-
-        {activeSection === 'profile' && (
-          <PersonalHomeView
+      {isMemberModalOpen && (
+        <Suspense fallback={null}>
+          <MemberModal
+            isOpen={isMemberModalOpen}
+            onClose={() => setIsMemberModalOpen(false)}
             user={currentUser}
             profile={memberProfile}
             onProfileUpdated={setMemberProfile}
             consentAccepted={consentAccepted}
             onChangeConsent={setConsentAccepted}
             onOpenPrivacyPolicy={() => setIsPrivacyModalOpen(true)}
-            onOpenMemberModal={() => setIsMemberModalOpen(true)}
+            onOpenPersonalHome={() => {
+              setIsMemberModalOpen(false);
+              handleNavigate('profile');
+            }}
             completedDeadlineIds={completedDeadlines}
             bookmarkedCourseIds={bookmarkedCourseIds}
             preferredClass={preferredClass}
             onRestoreActivity={handleRestoreCloudActivity}
-            onNavigate={(section, opts) => handleNavigate(section, opts)}
           />
-        )}
-      </main>
+        </Suspense>
+      )}
 
-      <QuickTasksDrawer
-        completedIds={completedDeadlines}
-        onToggleComplete={handleToggleDeadline}
-        onNavigate={handleNavigate}
-        hidden={isMemberModalOpen || isPrivacyModalOpen || isTermsModalOpen}
-      />
+      {isPrivacyModalOpen && (
+        <Suspense fallback={null}>
+          <PrivacyPolicyModal
+            isOpen={isPrivacyModalOpen}
+            onClose={() => setIsPrivacyModalOpen(false)}
+            onAcceptPolicy={() => setConsentAccepted(true)}
+          />
+        </Suspense>
+      )}
 
-      <AiChatWidget onNavigate={handleNavigate} />
-
-      <MemberModal
-        isOpen={isMemberModalOpen}
-        onClose={() => setIsMemberModalOpen(false)}
-        user={currentUser}
-        profile={memberProfile}
-        onProfileUpdated={setMemberProfile}
-        consentAccepted={consentAccepted}
-        onChangeConsent={setConsentAccepted}
-        onOpenPrivacyPolicy={() => setIsPrivacyModalOpen(true)}
-        onOpenPersonalHome={() => {
-          setIsMemberModalOpen(false);
-          handleNavigate('profile');
-        }}
-        completedDeadlineIds={completedDeadlines}
-        bookmarkedCourseIds={bookmarkedCourseIds}
-        preferredClass={preferredClass}
-        onRestoreActivity={handleRestoreCloudActivity}
-      />
-
-      <PrivacyPolicyModal
-        isOpen={isPrivacyModalOpen}
-        onClose={() => setIsPrivacyModalOpen(false)}
-        onAcceptPolicy={() => setConsentAccepted(true)}
-      />
-
-      <TermsModal
-        isOpen={isTermsModalOpen}
-        onClose={() => setIsTermsModalOpen(false)}
-        onAcceptTerms={() => setConsentAccepted(true)}
-      />
+      {isTermsModalOpen && (
+        <Suspense fallback={null}>
+          <TermsModal
+            isOpen={isTermsModalOpen}
+            onClose={() => setIsTermsModalOpen(false)}
+            onAcceptTerms={() => setConsentAccepted(true)}
+          />
+        </Suspense>
+      )}
 
       {/* Festive Winter Footer */}
       <footer className="relative bg-gradient-to-b from-[#0C141D] to-[#070B14] mt-16">

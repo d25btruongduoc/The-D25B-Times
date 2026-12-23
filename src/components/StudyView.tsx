@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -31,14 +31,39 @@ import {
 import { CONTACTS, COURSES, CourseItem, ResourceLink } from '../data/d25bData';
 import { getPreviewInfo, resolveAssetUrl } from '../utils/previewUtils';
 import { HoverPreviewCard } from './HoverMiniPreview';
-import { getPtknToolUrl, PdfReportToolModal } from './PdfReportToolModal';
-import { ReportQrGrid } from './ReportQrGrid';
-import { KstExamNoticeSection } from './KstExamNoticeSection';
+import type { User } from 'firebase/auth';
+import { FramedBookCard } from './DriveBookReader';
+import { GPSL_SLIDE_GROUPS, GPSL_SLIDES_FLAT } from '../data/gpslSlidesData';
+
+function getPtknToolUrl(defaultMon: 'THHPT1' | 'THHPT2' | 'THKN' = 'THHPT2') {
+  const base = import.meta.env.BASE_URL || '/';
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+  return `${normalizedBase}tools/tao-pdf-bai-bc.html?mon=${encodeURIComponent(defaultMon)}`;
+}
+
+const PdfReportToolModal = lazy(() =>
+  import('./PdfReportToolModal').then((m) => ({ default: m.PdfReportToolModal }))
+);
+const ReportQrGrid = lazy(() =>
+  import('./ReportQrGrid').then((m) => ({ default: m.ReportQrGrid }))
+);
+const KstExamNoticeSection = lazy(() =>
+  import('./KstExamNoticeSection').then((m) => ({ default: m.KstExamNoticeSection }))
+);
+const DriveSlidesShelf = lazy(() =>
+  import('./DriveSlidesShelf').then((m) => ({ default: m.DriveSlidesShelf }))
+);
+const InteractivePdfModal = lazy(() =>
+  import('./InteractivePdfModal').then((m) => ({ default: m.InteractivePdfModal }))
+);
 
 interface StudyViewProps {
   initialCourseId?: string;
   bookmarkedCourseIds?: string[];
   onToggleBookmarkCourse?: (courseId: string) => void;
+  user?: User | null;
+  autoDriveBackup?: boolean;
+  onOpenMemberModal?: () => void;
 }
 
 type SemesterFilter = 'all' | 'y1-hk1' | 'y1-hk2' | 'y2-hk1' | 'y2-hk2' | 'y3-5';
@@ -883,6 +908,9 @@ export function StudyView({
   initialCourseId,
   bookmarkedCourseIds = [],
   onToggleBookmarkCourse,
+  user = null,
+  autoDriveBackup = false,
+  onOpenMemberModal,
 }: StudyViewProps) {
   const [semesterFilter, setSemesterFilter] = useState<SemesterFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -892,6 +920,7 @@ export function StudyView({
   const [folderMode, setFolderMode] = useState<'list' | 'grid'>('list');
   const [isLargePreview, setIsLargePreview] = useState(false);
   const [isPdfToolOpen, setIsPdfToolOpen] = useState(false);
+  const [activeReaderBookId, setActiveReaderBookId] = useState<string | null>(null);
 
   useEffect(() => {
     if (initialCourseId) {
@@ -1232,7 +1261,11 @@ export function StudyView({
             </h2>
           </div>
 
-          {activeCourse.specialTool === 'kst-exam-notice' && <KstExamNoticeSection />}
+          {activeCourse.specialTool === 'kst-exam-notice' && (
+            <Suspense fallback={<div className="h-24 rounded-xl bg-[#0B1120] border border-slate-800" />}>
+              <KstExamNoticeSection />
+            </Suspense>
+          )}
 
           {/* Highlighted In-Page Launcher for PDF Report Builder (TT Hóa Phân Tích 1 & 2) */}
           {(activeCourse.specialTool === 'ptkn-pdf-builder' ||
@@ -1296,22 +1329,71 @@ export function StudyView({
                         l.label.startsWith('Nộp báo cáo THHPT2'))
                   )
                 : [];
+            const hasSideBookCover = activeCourse.specialTool === 'gpsl-book-reader';
             const regularLinks =
               reportSubmissionLinks.length > 0
                 ? activeCourse.links.filter((l) => !reportSubmissionLinks.includes(l))
-                : activeCourse.links;
+                : hasSideBookCover
+                  ? activeCourse.links.filter((l) => !/^\d+\.\s/.test(l.label))
+                  : activeCourse.links;
 
             return (
               <div className="space-y-6">
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <h3 className="text-xs uppercase tracking-widest text-cyan-400 font-semibold">
-                      Truy cập nhanh tài liệu &amp; thư mục ({regularLinks.length})
+                {hasSideBookCover && (
+                  <div>
+                    <h3 className="text-xs uppercase tracking-widest text-cyan-400 font-semibold mb-2.5">
+                      Giáo trình &amp; Ngân hàng đề (3)
                     </h3>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                      <FramedBookCard
+                        compact
+                        imageSrc="/assets/aistudio/image_778d5b66.png"
+                        caption="Sách Sinh lý học Y khoa"
+                        href="/api/drive-download/gpsl-sinh-ly"
+                        downloadName="Sinh_ly_hoc_Y_khoa.pdf"
+                        metaLabel="Tải PDF · 139 MB"
+                      />
+                      <FramedBookCard
+                        compact
+                        imageSrc="/assets/aistudio/image_9c5b1192.png"
+                        caption="1000 câu trắc nghiệm Sinh lý học"
+                        metaLabel="Đọc ngay · 7.4 MB"
+                        onOpenReader={() => setActiveReaderBookId('gpsl-1000-tn')}
+                      />
+                      <FramedBookCard
+                        compact
+                        imageSrc="/assets/aistudio/image_a5077234.png"
+                        caption="Trắc nghiệm Sinh lý 2022"
+                        metaLabel="Đọc ngay · 79.3 MB"
+                        onOpenReader={() => setActiveReaderBookId('gpsl-tn-2022')}
+                      />
+                    </div>
                   </div>
+                )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {regularLinks.map((link) => {
+                {hasSideBookCover && (
+                  <Suspense fallback={<div className="h-28 rounded-xl bg-[#0B1120] border border-slate-800" />}>
+                    <DriveSlidesShelf
+                      groups={GPSL_SLIDE_GROUPS}
+                      heading="Slide bài giảng theo chuyên đề"
+                      onOpenSlide={(slide) => setActiveReaderBookId(slide.id)}
+                    />
+                  </Suspense>
+                )}
+
+                <div>
+                  <div>
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                        <h3 className="text-xs uppercase tracking-widest text-cyan-400 font-semibold">
+                          {hasSideBookCover
+                            ? `Đề cương & Lịch giảng (${regularLinks.length})`
+                            : `Truy cập nhanh tài liệu & thư mục (${regularLinks.length})`}
+                        </h3>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {regularLinks.map((link) => {
                       const { Icon, tag } = getLinkMeta(link.kind, link.url);
                       const isPreviewable = getPreviewInfo(link.url, folderMode) !== null;
                       const isPreviewing = activePreviewLink?.url === link.url;
@@ -1402,10 +1484,12 @@ export function StudyView({
                           </div>
                         </HoverPreviewCard>
                       );
-                    })}
+                        })}
+                      </div>
+                    </div>
                   </div>
 
-            {/* Small Inline Preview Window Below File Links */}
+                  {/* Small Inline Preview Window Below File Links */}
             {activePreviewLink && activePreviewInfo ? (
               <div className="mt-4 border border-cyan-500/40 bg-[#0B1120] rounded-xl overflow-hidden shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
                 <div className="px-3.5 py-2 bg-[#070B14] border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
@@ -1526,25 +1610,27 @@ export function StudyView({
                 </div>
 
                 {reportSubmissionLinks.length > 0 && (
-                  <ReportQrGrid
-                    links={reportSubmissionLinks}
-                    title={
-                      activeCourse.id === 'hpt2'
-                        ? 'Danh mục các link nộp bài báo cáo THHPT2 lớp D25'
-                        : undefined
-                    }
-                    subtitle={
-                      activeCourse.id === 'hpt2'
-                        ? 'Quét mã QR bằng điện thoại hoặc bấm nút bên dưới để mở Form nộp bài theo giảng viên'
-                        : undefined
-                    }
-                    courseCode={activeCourse.id === 'hpt2' ? 'THHPT2' : 'THHPT1'}
-                    cardHeading={
-                      activeCourse.id === 'hpt2'
-                        ? 'Nộp bài báo cáo TH HPT2'
-                        : 'Nộp bài báo cáo TH HPT1 lớp D25'
-                    }
-                  />
+                  <Suspense fallback={null}>
+                    <ReportQrGrid
+                      links={reportSubmissionLinks}
+                      title={
+                        activeCourse.id === 'hpt2'
+                          ? 'Danh mục các link nộp bài báo cáo THHPT2 lớp D25'
+                          : undefined
+                      }
+                      subtitle={
+                        activeCourse.id === 'hpt2'
+                          ? 'Quét mã QR bằng điện thoại hoặc bấm nút bên dưới để mở Form nộp bài theo giảng viên'
+                          : undefined
+                      }
+                      courseCode={activeCourse.id === 'hpt2' ? 'THHPT2' : 'THHPT1'}
+                      cardHeading={
+                        activeCourse.id === 'hpt2'
+                          ? 'Nộp bài báo cáo TH HPT2'
+                          : 'Nộp bài báo cáo TH HPT1 lớp D25'
+                      }
+                    />
+                  </Suspense>
                 )}
               </div>
             );
@@ -1757,12 +1843,75 @@ export function StudyView({
         </section>
       )}
 
-      <PdfReportToolModal
-        isOpen={isPdfToolOpen}
-        onClose={() => setIsPdfToolOpen(false)}
-        defaultMon={activeCourse?.id === 'hpt1' ? 'THHPT1' : 'THHPT2'}
-        courseTitle={activeCourse?.name || 'Thực Hành - Hoá Phân Tích 2 (THHPT2)'}
-      />
+      {isPdfToolOpen && (
+        <Suspense fallback={null}>
+          <PdfReportToolModal
+            isOpen={isPdfToolOpen}
+            onClose={() => setIsPdfToolOpen(false)}
+            defaultMon={activeCourse?.id === 'hpt1' ? 'THHPT1' : 'THHPT2'}
+            courseTitle={activeCourse?.name || 'Thực Hành - Hoá Phân Tích 2 (THHPT2)'}
+          />
+        </Suspense>
+      )}
+
+      {activeReaderBookId !== null &&
+        (() => {
+          const matchedSlide = GPSL_SLIDES_FLAT.find((s) => s.id === activeReaderBookId);
+
+          const readerConfig = matchedSlide
+            ? {
+                bookId: matchedSlide.id,
+                title: matchedSlide.title,
+                pdfUrl: `/api/drive-pdf/${matchedSlide.id}`,
+                downloadUrl: `/api/drive-download/${matchedSlide.id}`,
+                folderUrl: matchedSlide.folderUrl,
+                sizeLabel: matchedSlide.sizeLabel,
+              }
+            : activeReaderBookId === 'gpsl-tn-2022'
+              ? {
+                  bookId: 'gpsl-tn-2022',
+                  title: 'Trắc nghiệm Sinh lý 2022',
+                  pdfUrl: '/api/drive-pdf/gpsl-tn-2022',
+                  downloadUrl: '/api/drive-download/gpsl-tn-2022',
+                  folderUrl:
+                    'https://drive.google.com/drive/folders/1H0gqT6eAnson5XaW05rLRryIH7w1gwDY?usp=drive_link',
+                  sizeLabel: '79.3 MB',
+                }
+              : {
+                  bookId: 'gpsl-1000-tn',
+                  title: '1000 câu trắc nghiệm Sinh lý học',
+                  pdfUrl: '/api/drive-pdf/gpsl-1000-tn',
+                  downloadUrl: '/api/drive-download/gpsl-1000-tn',
+                  folderUrl:
+                    'https://drive.google.com/drive/folders/1SXbe6jMs_OL2HjFVw11VyES-EZdQpO-X?usp=drive_link',
+                  sizeLabel: '7.4 MB',
+                };
+
+          return (
+            <Suspense
+              fallback={
+                <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#070B14]/95 text-slate-200 text-sm">
+                  Đang mở trình đọc PDF...
+                </div>
+              }
+            >
+              <InteractivePdfModal
+                key={readerConfig.bookId}
+                isOpen
+                onClose={() => setActiveReaderBookId(null)}
+                bookId={readerConfig.bookId}
+                title={readerConfig.title}
+                pdfUrl={readerConfig.pdfUrl}
+                downloadUrl={readerConfig.downloadUrl}
+                folderUrl={readerConfig.folderUrl}
+                sizeLabel={readerConfig.sizeLabel}
+                user={user}
+                autoDriveBackup={autoDriveBackup}
+                onOpenMemberModal={onOpenMemberModal}
+              />
+            </Suspense>
+          );
+        })()}
     </div>
   );
 }

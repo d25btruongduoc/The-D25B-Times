@@ -20,7 +20,6 @@ import {
   getCohortForClass,
   HandbookTab,
   HK2_HOLIDAYS,
-  HK2_SCHEDULE_EVENTS,
   Hk2ScheduleEvent,
   NavSection,
   SCHEDULE_CLASS_META,
@@ -29,6 +28,7 @@ import {
   ScheduleClassCode,
   ScheduleCohortCode,
 } from '../data/d25bData';
+import { HK2_SCHEDULE_EVENTS } from '../data/hk2ScheduleEventsData';
 import { useAppUpdates } from '../services/githubUpdatesService';
 import { HoverPreviewCard } from './HoverMiniPreview';
 import { KstStudentLookupCard } from './KstExamNoticeSection';

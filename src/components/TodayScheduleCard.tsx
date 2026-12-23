@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, CalendarDays } from 'lucide-react';
 import {
   HK2_HOLIDAYS,
-  HK2_SCHEDULE_EVENTS,
   Hk2ScheduleEvent,
   NavSection,
 } from '../data/d25bData';
+import { HK2_SCHEDULE_EVENTS } from '../data/hk2ScheduleEventsData';
 import { HollyAccent } from './ChristmasDecor';
 
 type CohortFilter = 'ALL' | 'D26' | 'D25' | 'D24' | 'D23' | 'D22' | 'HD' | 'CNDP';

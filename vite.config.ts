@@ -7,10 +7,10 @@ import {defineConfig} from 'vite';
 
 function readRecentGitCommits() {
   try {
-    if (!fs.existsSync(path.resolve(__dirname, '.git'))) return [];
+    if (!fs.existsSync(path.resolve(import.meta.dirname, '.git'))) return [];
     const raw = execSync(
       'git log -n 10 --pretty=format:%H%x1f%cI%x1f%s%x1f%b%x1f%an%x1e',
-      {cwd: __dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}
+      {cwd: import.meta.dirname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']}
     );
     return raw
       .split('\x1e')
@@ -52,8 +52,8 @@ export default defineConfig(({command}) => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -63,7 +63,7 @@ export default defineConfig(({command}) => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

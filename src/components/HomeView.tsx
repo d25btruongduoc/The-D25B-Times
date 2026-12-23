@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { ArrowRight, Clock, ExternalLink } from 'lucide-react';
 import {
   CONTACTS,
@@ -9,11 +10,17 @@ import {
 } from '../data/d25bData';
 import { EditorialImage } from './EditorialImage';
 import { HollyAccent, PineBranchCorner } from './ChristmasDecor';
-import { TodayScheduleCard } from './TodayScheduleCard';
-import { GiftLetterBox } from './GiftLetterBox';
-import { PreferredScheduleClass } from '../services/memberService';
+import type { PreferredScheduleClass } from '../services/memberService';
+
+const TodayScheduleCard = lazy(() =>
+  import('./TodayScheduleCard').then((m) => ({ default: m.TodayScheduleCard }))
+);
+const GiftLetterBox = lazy(() =>
+  import('./GiftLetterBox').then((m) => ({ default: m.GiftLetterBox }))
+);
 
 interface HomeViewProps {
+  priorityStage?: 1 | 2 | 3;
   onNavigate: (section: NavSection, options?: { courseId?: string; handbookTab?: HandbookTab }) => void;
   completedDeadlines: string[];
   preferredClass?: PreferredScheduleClass;
@@ -21,6 +28,7 @@ interface HomeViewProps {
 }
 
 export function HomeView({
+  priorityStage = 2,
   onNavigate,
   completedDeadlines,
 }: HomeViewProps) {
@@ -57,7 +65,13 @@ export function HomeView({
                   <span className="block text-amber-300">Năm học 2025-2030 · Giáng sinh 2026</span>
                 </p>
               </div>
-              <GiftLetterBox onNavigate={(section) => onNavigate(section)} />
+              {priorityStage >= 2 ? (
+                <Suspense fallback={<div className="w-16 h-12 shrink-0" />}>
+                  <GiftLetterBox onNavigate={(section) => onNavigate(section)} />
+                </Suspense>
+              ) : (
+                <div className="w-16 h-12 shrink-0" />
+              )}
             </div>
           </div>
         </div>
@@ -87,9 +101,23 @@ export function HomeView({
         </div>
       </section>
 
-      {/* Tier 1: Full-width All-Classes Daily Schedule */}
+      {/* Tier 1: Full-width All-Classes Daily Schedule (loads sequentially at Stage 2 after outer shell paints) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-10 sm:mt-12">
-        <TodayScheduleCard onNavigate={(section) => onNavigate(section)} />
+        {priorityStage >= 2 ? (
+          <Suspense
+            fallback={
+              <div className="rounded-xl border border-emerald-900/45 bg-[#0E1522] p-6 min-h-[210px] flex items-center justify-center text-xs font-mono text-slate-400">
+                Đang nạp lịch học hôm nay...
+              </div>
+            }
+          >
+            <TodayScheduleCard onNavigate={(section) => onNavigate(section)} />
+          </Suspense>
+        ) : (
+          <div className="rounded-xl border border-emerald-900/45 bg-[#0E1522] p-6 min-h-[210px] flex items-center justify-center text-xs font-mono text-slate-500">
+            Đang chuẩn bị lịch học...
+          </div>
+        )}
       </section>
 
       {/* Tier 2: Priority Deadlines (Only in-progress deadline tasks) */}
@@ -251,6 +279,7 @@ export function HomeView({
                 <iframe
                   src="https://www.youtube.com/embed/Y6c1mGd-9tw"
                   title="The D25B Times Video"
+                  loading="lazy"
                   className="w-full h-full"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                   allowFullScreen

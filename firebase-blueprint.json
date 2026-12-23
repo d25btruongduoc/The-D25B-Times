@@ -211,12 +211,42 @@
         "lastSyncedCount",
         "updatedByUid"
       ]
+    },
+    "PdfBookNotes": {
+      "title": "PdfBookNotes",
+      "description": "Per-member, per-book PDF highlights, freehand Viết strokes, text notes, page edits/order, and last page progress.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bookId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "highlightsJson": { "type": "string", "maxLength": 120000 },
+        "notesJson": { "type": "string", "maxLength": 80000 },
+        "strokesJson": { "type": "string", "maxLength": 400000 },
+        "textBoxesJson": { "type": "string", "maxLength": 120000 },
+        "pagesJson": { "type": "string", "maxLength": 40000 },
+        "lastPage": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "bookId",
+        "highlightsJson",
+        "notesJson",
+        "lastPage",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/members/{userId}": {
       "schema": { "$ref": "#/entities/MemberProfile" },
       "description": "Member account email, personal home customization, and activity backup."
+    },
+    "/members/{userId}/pdf_notes/{bookId}": {
+      "schema": { "$ref": "#/entities/PdfBookNotes" },
+      "description": "Owner-only PDF reader highlights, handwritten strokes, notes, and page edits."
     },
     "/forum_posts/{postId}": {
       "schema": { "$ref": "#/entities/ForumPost" },

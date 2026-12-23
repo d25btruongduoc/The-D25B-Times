@@ -7,7 +7,6 @@ import {
   EXAM_FORMS,
   EXTERNAL_STUDY_TOOLS,
   HandbookTab,
-  HK2_SCHEDULE_EVENTS,
   LIBRARY_RESOURCES,
   NavSection,
   ORIENTATION_DOCS,
@@ -16,6 +15,7 @@ import {
   SEARCH_INDEX,
   SearchIndexItem,
 } from '../data/d25bData';
+import { HK2_SCHEDULE_EVENTS } from '../data/hk2ScheduleEventsData';
 import { KST_MIDTERM_META, KST_MIDTERM_STUDENTS } from '../data/kstMidtermExamData';
 import {
   buildIndex,

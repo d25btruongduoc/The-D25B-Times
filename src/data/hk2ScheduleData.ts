@@ -1,5 +1,3 @@
-import rawEvents from './hk2ScheduleEvents.json';
-
 export type ScheduleCohortCode =
   | 'D26'
   | 'D25'
@@ -325,6 +323,3 @@ export const HK2_HOLIDAYS: Hk2Holiday[] = [
   { date: '2027-02-13', week: 13, label: 'Nghỉ Tết Nguyên Đán 2027' },
   { date: '2027-02-14', week: 13, label: 'Nghỉ Tết Nguyên Đán 2027' },
 ];
-
-export const HK2_SCHEDULE_EVENTS: Hk2ScheduleEvent[] =
-  rawEvents as Hk2ScheduleEvent[];

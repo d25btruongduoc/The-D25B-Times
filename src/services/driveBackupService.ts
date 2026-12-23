@@ -1,6 +1,8 @@
 import { PreferredScheduleClass, PersonalAccentColor } from './memberService';
+import type { PdfBookAnnotationState } from './pdfNotesService';
 
 const BACKUP_FILE_NAME = 'The_D25B_Times_Backup.json';
+const NOTES_BACKUP_FILE_NAME = 'The_D25B_Times_PdfNotes_Backup.json';
 
 export interface DriveBackupPayload {
   version: 1;
@@ -15,6 +17,12 @@ export interface DriveBackupPayload {
   };
 }
 
+export interface DriveNotesBackupPayload {
+  version: 1;
+  backedUpAt: string;
+  books: Record<string, PdfBookAnnotationState>;
+}
+
 export class DriveAuthExpiredError extends Error {
   constructor(message: string) {
     super(message);
@@ -22,8 +30,9 @@ export class DriveAuthExpiredError extends Error {
   }
 }
 
-async function findExistingBackupFileId(
+async function findExistingFileId(
   accessToken: string,
+  fileName: string,
   knownFileId?: string
 ): Promise<string | null> {
   if (knownFileId) {
@@ -40,7 +49,7 @@ async function findExistingBackupFileId(
     }
   }
 
-  const query = encodeURIComponent(`name = '${BACKUP_FILE_NAME}' and trashed = false`);
+  const query = encodeURIComponent(`name = '${fileName}' and trashed = false`);
   const listRes = await fetch(
     `https://www.googleapis.com/drive/v3/files?q=${query}&spaces=drive&fields=files(id,name,modifiedTime)&pageSize=5`,
     { headers: { Authorization: `Bearer ${accessToken}` } }
@@ -57,17 +66,16 @@ async function findExistingBackupFileId(
   return data.files && data.files.length > 0 ? data.files[0].id : null;
 }
 
-export async function saveBackupToGoogleDrive(
+async function upsertJsonFileToDrive(
   accessToken: string,
-  payload: DriveBackupPayload,
+  fileName: string,
+  payload: unknown,
   knownFileId?: string
 ): Promise<{ fileId: string; webViewLink: string }> {
-  const existingId = await findExistingBackupFileId(accessToken, knownFileId);
+  const existingId = await findExistingFileId(accessToken, fileName, knownFileId);
 
   const boundary = 'thed25b_backup_boundary_' + Date.now();
-  const metadata = existingId
-    ? { name: BACKUP_FILE_NAME, mimeType: 'application/json' }
-    : { name: BACKUP_FILE_NAME, mimeType: 'application/json' };
+  const metadata = { name: fileName, mimeType: 'application/json' };
 
   const body =
     `--${boundary}\r\n` +
@@ -75,7 +83,7 @@ export async function saveBackupToGoogleDrive(
     `${JSON.stringify(metadata)}\r\n` +
     `--${boundary}\r\n` +
     `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
-    `${JSON.stringify(payload, null, 2)}\r\n` +
+    `${JSON.stringify(payload)}\r\n` +
     `--${boundary}--`;
 
   const uploadUrl = existingId
@@ -107,13 +115,14 @@ export async function saveBackupToGoogleDrive(
   };
 }
 
-export async function restoreBackupFromGoogleDrive(
+async function readJsonFileFromDrive<T>(
   accessToken: string,
+  fileName: string,
   knownFileId?: string
-): Promise<DriveBackupPayload> {
-  const fileId = await findExistingBackupFileId(accessToken, knownFileId);
+): Promise<T> {
+  const fileId = await findExistingFileId(accessToken, fileName, knownFileId);
   if (!fileId) {
-    throw new Error('Chưa tìm thấy tệp sao lưu The_D25B_Times_Backup.json trên Google Drive của bạn.');
+    throw new Error(`Chưa tìm thấy tệp sao lưu ${fileName} trên Google Drive của bạn.`);
   }
 
   const res = await fetch(
@@ -128,5 +137,50 @@ export async function restoreBackupFromGoogleDrive(
     throw new Error(`Không thể tải tệp sao lưu từ Google Drive (${res.status}).`);
   }
 
-  return (await res.json()) as DriveBackupPayload;
+  return (await res.json()) as T;
+}
+
+export async function saveBackupToGoogleDrive(
+  accessToken: string,
+  payload: DriveBackupPayload,
+  knownFileId?: string
+): Promise<{ fileId: string; webViewLink: string }> {
+  return upsertJsonFileToDrive(accessToken, BACKUP_FILE_NAME, payload, knownFileId);
+}
+
+export async function restoreBackupFromGoogleDrive(
+  accessToken: string,
+  knownFileId?: string
+): Promise<DriveBackupPayload> {
+  return readJsonFileFromDrive<DriveBackupPayload>(accessToken, BACKUP_FILE_NAME, knownFileId);
+}
+
+export async function savePdfNotesBackupToGoogleDrive(
+  accessToken: string,
+  books: Record<string, PdfBookAnnotationState>
+): Promise<{ fileId: string; webViewLink: string; bookCount: number }> {
+  const payload: DriveNotesBackupPayload = {
+    version: 1,
+    backedUpAt: new Date().toISOString(),
+    books,
+  };
+  const res = await upsertJsonFileToDrive(accessToken, NOTES_BACKUP_FILE_NAME, payload);
+  return { ...res, bookCount: Object.keys(books).length };
+}
+
+export async function restorePdfNotesBackupFromGoogleDrive(
+  accessToken: string
+): Promise<DriveNotesBackupPayload | null> {
+  try {
+    return await readJsonFileFromDrive<DriveNotesBackupPayload>(
+      accessToken,
+      NOTES_BACKUP_FILE_NAME
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (msg.includes('Chưa tìm thấy tệp sao lưu')) {
+      return null;
+    }
+    throw err;
+  }
 }

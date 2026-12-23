@@ -10,7 +10,6 @@ export type NavSection =
 export {
   getCohortForClass,
   HK2_HOLIDAYS,
-  HK2_SCHEDULE_EVENTS,
   isValidScheduleClassCode,
   SCHEDULE_CLASS_META,
   SCHEDULE_CLASS_ORDER,
@@ -59,7 +58,8 @@ export interface CourseItem {
     | 'chemdraw-notice'
     | 'ptkn-pdf-builder'
     | 'tthcm-rubric'
-    | 'kst-exam-notice';
+    | 'kst-exam-notice'
+    | 'gpsl-book-reader';
   largePreview?: boolean;
   links: ResourceLink[];
 }
@@ -611,12 +611,16 @@ export const COURSES: CourseItem[] = [
     semesterKey: 'y1-hk2',
     category: 'Khoa học cơ bản',
     summary:
-      'Đầy đủ đề cương lý thuyết, đề cương thực hành, lịch giảng chi tiết và toàn bộ 9 thư mục bài giảng chuyên đề Sinh lý học.',
+      'Đầy đủ đề cương lý thuyết, đề cương thực hành, lịch giảng chi tiết, sách Sinh lý học Y khoa, 1000 câu trắc nghiệm Sinh lý học (đọc trực tiếp), Trắc nghiệm Sinh lý 2022 và 9 thư mục bài giảng chuyên đề.',
     highlights: [
+      'Bìa sách Sinh lý học Y khoa — bấm vào xác nhận để tải thẳng file PDF (139 MB) về máy',
+      '1000 câu trắc nghiệm Sinh lý học (7.4 MB) — mở đọc trực tiếp trong pop-up (lướt ngang / cuộn dọc), tô sáng & tự động lưu ghi chú',
+      'Trắc nghiệm Sinh lý 2022 (79.3 MB) — mở đọc trực tiếp trong pop-up (lướt ngang / cuộn dọc), tô sáng & tự động lưu ghi chú',
       'Đề cương Lý thuyết & Đề cương Thực hành bản PDF chính thức',
       'Lịch giảng chi tiết theo từng tuần học',
-      'Mỗi chuyên đề từ 1 đến 9 có thư mục Drive bài giảng riêng bên trên',
+      '19 file slide bài giảng đánh số (1–9) hiển thị ảnh trang đầu và mở đọc trực tiếp có highlight & ghi chú',
     ],
+    specialTool: 'gpsl-book-reader',
     chapters: [
       '1. Sinh lý máu',
       '2. Sinh lý hệ tuần hoàn',
