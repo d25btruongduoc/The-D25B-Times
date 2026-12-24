@@ -1,5 +1,6 @@
 import { degrees, LineCapStyle, PDFDocument, rgb } from 'pdf-lib';
 import type {
+  HighlightColorKey,
   PdfHighlight,
   PdfInkStroke,
   PdfPageSlot,
@@ -7,7 +8,7 @@ import type {
   TextBoxFontFamily,
 } from '../services/pdfNotesService';
 
-const HIGHLIGHT_RGB: Record<PdfHighlight['color'], [number, number, number]> = {
+const HIGHLIGHT_RGB: Record<HighlightColorKey, [number, number, number]> = {
   yellow: [0.98, 0.8, 0.08],
   green: [0.29, 0.87, 0.5],
   blue: [0.22, 0.74, 0.97],
@@ -218,7 +219,10 @@ export async function exportEditedPdfBlob(params: {
     // Draw rectangular highlights (PDF coordinates start from bottom-left)
     for (const hl of params.highlights) {
       if (!belongsToSlot(hl, slot)) continue;
-      const [r, g, b] = HIGHLIGHT_RGB[hl.color] || HIGHLIGHT_RGB.yellow;
+      const [r, g, b] =
+        hl.color in HIGHLIGHT_RGB
+          ? HIGHLIGHT_RGB[hl.color as HighlightColorKey]
+          : hexToRgbTuple(hl.color);
       const rectW = Math.max(1, hl.w * pw);
       const rectH = Math.max(1, hl.h * ph);
       const rectX = hl.x * pw;

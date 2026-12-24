@@ -37,6 +37,7 @@ import {
   MousePointer2,
   PenTool,
   Plus,
+  Redo2,
   RotateCcw,
   RotateCw,
   StickyNote,
@@ -56,16 +57,21 @@ import {
 } from '../firebase';
 import { savePdfNotesBackupToGoogleDrive } from '../services/driveBackupService';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
+import { FourSlotColorBar } from './CircularColorPickerPopover';
 import {
+  autoResolveDownloadedPdfFromDevice,
+  cacheValidatedPdfBuffer,
   clearDevicePdfCache,
   evictCachedPdf,
   getDeviceStorageSummary,
+  isLikelyPdfBuffer,
   loadPdfArrayBufferWithDeviceCache,
-  saveLocalFilePdfToDeviceCache,
+  recordPdfDownloadAttempt,
 } from '../services/pdfDeviceStorage';
 import {
   BlankPaperStyle,
   buildDefaultPageSlots,
+  HighlightColor,
   HighlightColorKey,
   loadAllDevicePdfBookStates,
   loadPdfBookStateWithCloud,
@@ -133,6 +139,7 @@ export interface InteractivePdfModalProps {
 type ReadingFlowMode = 'horizontal' | 'vertical';
 type ToolMode = 'read' | 'highlight' | 'draw' | 'text';
 type DrawTool = PenKind | 'eraser';
+type EraserMode = 'partial' | 'stroke';
 
 const FLOW_MODE_STORAGE_KEY = 'd25b_pdf_flow_mode';
 const TEXT_DEFAULTS_STORAGE_KEY = 'd25b_pdf_text_defaults_v1';
@@ -162,53 +169,49 @@ const TEXT_FONT_OPTIONS: { id: TextBoxFontFamily; label: string; css: string }[]
 ];
 
 const TEXT_SIZE_PRESETS = [12, 14, 16, 18, 20, 24, 28, 32];
+const PALETTES_STORAGE_KEY = 'd25b_pdf_tool_palettes_v1';
 
-const HIGHLIGHT_COLORS: Record<
-  HighlightColorKey,
-  { label: string; bg: string; swatch: string; border: string }
-> = {
-  yellow: {
-    label: 'Vàng',
-    bg: 'rgba(250, 204, 21, 0.42)',
-    swatch: 'bg-yellow-300',
-    border: 'border-yellow-500/80',
-  },
-  green: {
-    label: 'Xanh lá',
-    bg: 'rgba(74, 222, 128, 0.38)',
-    swatch: 'bg-emerald-400',
-    border: 'border-emerald-500/80',
-  },
-  blue: {
-    label: 'Xanh dương',
-    bg: 'rgba(56, 189, 248, 0.36)',
-    swatch: 'bg-sky-400',
-    border: 'border-sky-500/80',
-  },
-  pink: {
-    label: 'Hồng',
-    bg: 'rgba(244, 114, 182, 0.36)',
-    swatch: 'bg-pink-400',
-    border: 'border-pink-500/80',
-  },
+interface ToolColorPalettes {
+  draw: string[];
+  text: string[];
+  highlight: string[];
+}
+
+const DEFAULT_TOOL_PALETTES: ToolColorPalettes = {
+  draw: ['#0f172a', '#dc2626', '#2563eb', '#16a34a'],
+  text: ['#0f172a', '#dc2626', '#2563eb', '#16a34a'],
+  highlight: ['#facc15', '#4ade80', '#38bdf8', '#f472b6'],
 };
 
-const PEN_COLORS: { hex: string; label: string }[] = [
-  { hex: '#0f172a', label: 'Đen' },
-  { hex: '#dc2626', label: 'Đỏ' },
-  { hex: '#2563eb', label: 'Xanh dương' },
-  { hex: '#16a34a', label: 'Xanh lá' },
-  { hex: '#facc15', label: 'Vàng' },
-  { hex: '#ea580c', label: 'Cam' },
-  { hex: '#9333ea', label: 'Tím' },
-  { hex: '#ec4899', label: 'Hồng' },
-];
+const PRESET_HIGHLIGHT_RGBA: Record<HighlightColorKey, string> = {
+  yellow: 'rgba(250, 204, 21, 0.42)',
+  green: 'rgba(74, 222, 128, 0.38)',
+  blue: 'rgba(56, 189, 248, 0.36)',
+  pink: 'rgba(244, 114, 182, 0.36)',
+};
 
-const PEN_WIDTHS: { value: number; label: string; dotPx: number }[] = [
-  { value: 3, label: 'Mảnh', dotPx: 6 },
-  { value: 6, label: 'Vừa', dotPx: 10 },
-  { value: 11, label: 'Đậm', dotPx: 14 },
-];
+function resolveHighlightRgba(color: HighlightColor): string {
+  if (color in PRESET_HIGHLIGHT_RGBA) {
+    return PRESET_HIGHLIGHT_RGBA[color as HighlightColorKey];
+  }
+  const clean = color.replace('#', '');
+  if (/^[0-9a-fA-F]{6}$/.test(clean)) {
+    const r = Number.parseInt(clean.slice(0, 2), 16);
+    const g = Number.parseInt(clean.slice(2, 4), 16);
+    const b = Number.parseInt(clean.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, 0.38)`;
+  }
+  return PRESET_HIGHLIGHT_RGBA.yellow;
+}
+
+function extractDriveIdFromUrl(url?: string): string | null {
+  if (!url) return null;
+  const dMatch = url.match(/\/d\/([a-zA-Z0-9_-]+)/);
+  if (dMatch) return dMatch[1];
+  const idMatch = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (idMatch) return idMatch[1];
+  return null;
+}
 
 const PAPER_LABELS: Record<BlankPaperStyle, string> = {
   plain: 'Trắng',
@@ -312,6 +315,227 @@ function strokeHitTest(
   return false;
 }
 
+interface SvgPt {
+  x: number;
+  y: number;
+}
+
+function clipPolylineByCircle(
+  poly: SvgPt[],
+  cx: number,
+  cy: number,
+  r: number,
+  strokeWidth: number,
+  wasSingleDot: boolean
+): SvgPt[][] {
+  if (poly.length === 0) return [];
+  if (poly.length === 1) {
+    const dx = poly[0].x - cx;
+    const dy = poly[0].y - cy;
+    const dotR = r + strokeWidth * (wasSingleDot ? 0.25 : 0);
+    return dx * dx + dy * dy <= dotR * dotR ? [] : [poly];
+  }
+
+  const rSq = r * r;
+  const output: SvgPt[][] = [];
+  let activeRun: SvgPt[] = [];
+
+  const flushActive = () => {
+    if (activeRun.length >= 2) {
+      output.push(activeRun);
+    }
+    activeRun = [];
+  };
+
+  for (let i = 0; i < poly.length - 1; i += 1) {
+    const A = poly[i];
+    const B = poly[i + 1];
+    const dx = B.x - A.x;
+    const dy = B.y - A.y;
+    const fx = A.x - cx;
+    const fy = A.y - cy;
+    const a = dx * dx + dy * dy;
+
+    if (a < 1e-6) {
+      if (fx * fx + fy * fy > rSq) {
+        if (activeRun.length === 0) activeRun.push(A);
+        activeRun.push(B);
+      } else {
+        flushActive();
+      }
+      continue;
+    }
+
+    const b = 2 * (fx * dx + fy * dy);
+    const c = fx * fx + fy * fy - rSq;
+    const disc = b * b - 4 * a * c;
+
+    if (disc <= 0) {
+      if (activeRun.length === 0) activeRun.push(A);
+      activeRun.push(B);
+      continue;
+    }
+
+    const sqrtD = Math.sqrt(disc);
+    const t1 = (-b - sqrtD) / (2 * a);
+    const t2 = (-b + sqrtD) / (2 * a);
+
+    if (t2 <= 0 || t1 >= 1) {
+      if (activeRun.length === 0) activeRun.push(A);
+      activeRun.push(B);
+    } else if (t1 <= 0 && t2 >= 1) {
+      flushActive();
+    } else if (t1 > 0 && t2 >= 1) {
+      const pExit: SvgPt = { x: A.x + t1 * dx, y: A.y + t1 * dy };
+      if (activeRun.length === 0) activeRun.push(A);
+      activeRun.push(pExit);
+      flushActive();
+    } else if (t1 <= 0 && t2 < 1) {
+      const pEnter: SvgPt = { x: A.x + t2 * dx, y: A.y + t2 * dy };
+      flushActive();
+      activeRun = [pEnter, B];
+    } else {
+      const p1: SvgPt = { x: A.x + t1 * dx, y: A.y + t1 * dy };
+      const p2: SvgPt = { x: A.x + t2 * dx, y: A.y + t2 * dy };
+      if (activeRun.length === 0) activeRun.push(A);
+      activeRun.push(p1);
+      flushActive();
+      activeRun = [p2, B];
+    }
+  }
+
+  flushActive();
+  return output;
+}
+
+function clipStrokesByEraserSegment(
+  pageStrokes: PdfInkStroke[],
+  fromNx: number,
+  fromNy: number,
+  toNx: number,
+  toNy: number,
+  svgHeight: number,
+  eraserSize: number
+): { nextStrokes: PdfInkStroke[]; changed: boolean } {
+  const safeH = Math.max(100, svgHeight);
+  const fromSvg: SvgPt = { x: fromNx, y: (fromNy / 1000) * safeH };
+  const toSvg: SvgPt = { x: toNx, y: (toNy / 1000) * safeH };
+  const r = Math.max(2, eraserSize / 2);
+
+  const moveDx = toSvg.x - fromSvg.x;
+  const moveDy = toSvg.y - fromSvg.y;
+  const moveDist = Math.hypot(moveDx, moveDy);
+  const step = Math.max(2, r * 0.35);
+  const steps = moveDist < 0.5 ? 0 : Math.min(36, Math.max(1, Math.ceil(moveDist / step)));
+
+  const centers: SvgPt[] = [];
+  if (steps === 0) {
+    centers.push(toSvg);
+  } else {
+    for (let k = 0; k <= steps; k += 1) {
+      const t = k / steps;
+      centers.push({
+        x: fromSvg.x + moveDx * t,
+        y: fromSvg.y + moveDy * t,
+      });
+    }
+  }
+
+  const segMinX = Math.min(fromSvg.x, toSvg.x);
+  const segMaxX = Math.max(fromSvg.x, toSvg.x);
+  const segMinY = Math.min(fromSvg.y, toSvg.y);
+  const segMaxY = Math.max(fromSvg.y, toSvg.y);
+
+  let changed = false;
+  const nextStrokes: PdfInkStroke[] = [];
+
+  for (const stroke of pageStrokes) {
+    const pts = stroke.points;
+    const count = Math.floor(pts.length / 2);
+    if (count === 0) continue;
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    const initialPoly: SvgPt[] = new Array(count);
+
+    for (let i = 0; i < count; i += 1) {
+      const sx = pts[i * 2];
+      const sy = (pts[i * 2 + 1] / 1000) * safeH;
+      initialPoly[i] = { x: sx, y: sy };
+      if (sx < minX) minX = sx;
+      if (sx > maxX) maxX = sx;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    }
+
+    const pad = r + stroke.width * 0.5 + 2;
+    if (
+      maxX + pad < segMinX ||
+      minX - pad > segMaxX ||
+      maxY + pad < segMinY ||
+      minY - pad > segMaxY
+    ) {
+      nextStrokes.push(stroke);
+      continue;
+    }
+
+    let polys: SvgPt[][] = [initialPoly];
+    const wasSingleDot = count === 1;
+
+    for (const c of centers) {
+      if (polys.length === 0) break;
+      const nextPolys: SvgPt[][] = [];
+      for (const poly of polys) {
+        const clipped = clipPolylineByCircle(poly, c.x, c.y, r, stroke.width, wasSingleDot);
+        for (const item of clipped) {
+          nextPolys.push(item);
+        }
+      }
+      polys = nextPolys;
+    }
+
+    // Check if anything actually got removed or split
+    if (
+      polys.length === 1 &&
+      polys[0].length === initialPoly.length &&
+      polys[0].every((p, idx) => p.x === initialPoly[idx].x && p.y === initialPoly[idx].y)
+    ) {
+      nextStrokes.push(stroke);
+      continue;
+    }
+
+    changed = true;
+
+    let pieceIndex = 0;
+    for (const poly of polys) {
+      const normPts: number[] = [];
+      for (const p of poly) {
+        const nx = Math.max(0, Math.min(1000, Math.round(p.x)));
+        const ny = Math.max(0, Math.min(1000, Math.round((p.y / safeH) * 1000)));
+        const len = normPts.length;
+        if (len >= 2 && normPts[len - 2] === nx && normPts[len - 1] === ny) continue;
+        normPts.push(nx, ny);
+      }
+      if (wasSingleDot) {
+        if (normPts.length < 2) continue;
+      } else if (normPts.length < 4) {
+        continue;
+      }
+
+      nextStrokes.push({
+        ...stroke,
+        id: pieceIndex === 0 ? stroke.id : makeId('sk'),
+        points: normPts.slice(0, 600),
+      });
+      pieceIndex += 1;
+    }
+  }
+
+  return { nextStrokes, changed };
+}
+
 interface DraftRect {
   startX: number;
   startY: number;
@@ -328,9 +552,11 @@ interface PdfPageSurfaceProps {
   defaultAspectRatio: number;
   toolMode: ToolMode;
   drawTool: DrawTool;
+  eraserMode: EraserMode;
+  eraserSize: number;
   penColor: string;
   penWidth: number;
-  activeColor: HighlightColorKey;
+  activeColor: HighlightColor;
   textDefaults: TextBoxDefaults;
   highlights: PdfHighlight[];
   strokes: PdfInkStroke[];
@@ -340,9 +566,16 @@ interface PdfPageSurfaceProps {
   onAddHighlight: (highlight: PdfHighlight) => void;
   onDeleteHighlight: (id: string) => void;
   onAddStroke: (stroke: PdfInkStroke) => void;
+  onBeginEraseSession: () => void;
   onDeleteStroke: (id: string) => void;
+  onReplaceSlotStrokes: (slotId: string, nextSlotStrokes: PdfInkStroke[]) => void;
   onAddTextBox: (textBox: PdfTextBox) => void;
-  onUpdateTextBox: (id: string, patch: Partial<PdfTextBox>) => void;
+  onUpdateTextBox: (
+    id: string,
+    patch: Partial<PdfTextBox>,
+    options?: { recordHistory?: boolean; mode?: 'text' | 'discrete' }
+  ) => void;
+  onCommitHistorySnapshot: () => void;
   onDeleteTextBox: (id: string) => void;
   shouldRender: boolean;
   showPageBadge?: boolean;
@@ -358,6 +591,8 @@ function PdfPageSurface({
   defaultAspectRatio,
   toolMode,
   drawTool,
+  eraserMode,
+  eraserSize,
   penColor,
   penWidth,
   activeColor,
@@ -370,9 +605,12 @@ function PdfPageSurface({
   onAddHighlight,
   onDeleteHighlight,
   onAddStroke,
+  onBeginEraseSession,
   onDeleteStroke,
+  onReplaceSlotStrokes,
   onAddTextBox,
   onUpdateTextBox,
+  onCommitHistorySnapshot,
   onDeleteTextBox,
   shouldRender,
   showPageBadge = false,
@@ -383,6 +621,10 @@ function PdfPageSurface({
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const renderTaskRef = useRef<RenderTask | null>(null);
   const erasedDuringDragRef = useRef<Set<string>>(new Set());
+  const eraseSessionRecordedRef = useRef(false);
+  const lastErasePtRef = useRef<{ nx: number; ny: number } | null>(null);
+  const strokesRef = useRef<PdfInkStroke[]>(strokes);
+  strokesRef.current = strokes;
   const boxGestureRef = useRef<{
     kind: 'move' | 'resize';
     id: string;
@@ -400,6 +642,7 @@ function PdfPageSurface({
   const [draftRect, setDraftRect] = useState<DraftRect | null>(null);
   const [draftStroke, setDraftStroke] = useState<PdfInkStroke | null>(null);
   const [isErasing, setIsErasing] = useState(false);
+  const [eraserCursor, setEraserCursor] = useState<{ x: number; y: number } | null>(null);
 
   const setRefs = useCallback(
     (el: HTMLDivElement | null) => {
@@ -535,18 +778,44 @@ function PdfPageSurface({
     return { x, y };
   }, []);
 
-  const eraseAtPoint = useCallback(
+  const eraseWholeAtPoint = useCallback(
     (nx1000: number, ny1000: number) => {
       for (let i = strokes.length - 1; i >= 0; i -= 1) {
         const s = strokes[i];
         if (erasedDuringDragRef.current.has(s.id)) continue;
         if (strokeHitTest(s, nx1000, ny1000)) {
+          if (!eraseSessionRecordedRef.current) {
+            eraseSessionRecordedRef.current = true;
+            onBeginEraseSession();
+          }
           erasedDuringDragRef.current.add(s.id);
           onDeleteStroke(s.id);
         }
       }
     },
-    [strokes, onDeleteStroke]
+    [strokes, onBeginEraseSession, onDeleteStroke]
+  );
+
+  const erasePartialSegment = useCallback(
+    (fromNx1000: number, fromNy1000: number, toNx1000: number, toNy1000: number) => {
+      const { nextStrokes, changed } = clipStrokesByEraserSegment(
+        strokesRef.current,
+        fromNx1000,
+        fromNy1000,
+        toNx1000,
+        toNy1000,
+        svgHeight,
+        eraserSize
+      );
+      if (!changed) return;
+      if (!eraseSessionRecordedRef.current) {
+        eraseSessionRecordedRef.current = true;
+        onBeginEraseSession();
+      }
+      strokesRef.current = nextStrokes;
+      onReplaceSlotStrokes(slot.id, nextStrokes);
+    },
+    [svgHeight, eraserSize, slot.id, onBeginEraseSession, onReplaceSlotStrokes]
   );
 
   const handleOverlayPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -571,8 +840,15 @@ function PdfPageSurface({
       const ny = Math.round(pt.y * 1000);
       if (drawTool === 'eraser') {
         erasedDuringDragRef.current.clear();
+        eraseSessionRecordedRef.current = false;
         setIsErasing(true);
-        eraseAtPoint(nx, ny);
+        if (eraserMode === 'partial') {
+          setEraserCursor(pt);
+          lastErasePtRef.current = { nx, ny };
+          erasePartialSegment(nx, ny, nx, ny);
+        } else {
+          eraseWholeAtPoint(nx, ny);
+        }
         return;
       }
 
@@ -600,17 +876,25 @@ function PdfPageSurface({
       if (g.kind === 'move') {
         const nx = Math.max(0, Math.min(1 - g.origW, g.origX + dxNorm));
         const ny = Math.max(0, Math.min(1 - g.origH, g.origY + dyNorm));
-        onUpdateTextBox(g.id, {
-          x: Number(nx.toFixed(4)),
-          y: Number(ny.toFixed(4)),
-        });
+        onUpdateTextBox(
+          g.id,
+          {
+            x: Number(nx.toFixed(4)),
+            y: Number(ny.toFixed(4)),
+          },
+          { recordHistory: false }
+        );
       } else {
         const nw = Math.max(0.1, Math.min(1 - g.origX, g.origW + dxNorm));
         const nh = Math.max(0.04, Math.min(1 - g.origY, g.origH + dyNorm));
-        onUpdateTextBox(g.id, {
-          w: Number(nw.toFixed(4)),
-          h: Number(nh.toFixed(4)),
-        });
+        onUpdateTextBox(
+          g.id,
+          {
+            w: Number(nw.toFixed(4)),
+            h: Number(nh.toFixed(4)),
+          },
+          { recordHistory: false }
+        );
       }
       return;
     }
@@ -619,13 +903,25 @@ function PdfPageSurface({
     const pt = getNormalizedPoint(event);
     if (!pt) return;
 
+    if (toolMode === 'draw' && drawTool === 'eraser' && eraserMode === 'partial') {
+      setEraserCursor(pt);
+    }
+
     if (draftRect) {
       setDraftRect((prev) => (prev ? { ...prev, curX: pt.x, curY: pt.y } : null));
       return;
     }
 
     if (isErasing) {
-      eraseAtPoint(Math.round(pt.x * 1000), Math.round(pt.y * 1000));
+      const nx = Math.round(pt.x * 1000);
+      const ny = Math.round(pt.y * 1000);
+      if (eraserMode === 'partial') {
+        const prev = lastErasePtRef.current || { nx, ny };
+        erasePartialSegment(prev.nx, prev.ny, nx, ny);
+        lastErasePtRef.current = { nx, ny };
+      } else {
+        eraseWholeAtPoint(nx, ny);
+      }
       return;
     }
 
@@ -645,7 +941,10 @@ function PdfPageSurface({
     }
   };
 
-  const handleOverlayPointerUp = () => {
+  const handleOverlayPointerUp = (event?: ReactPointerEvent<HTMLDivElement>) => {
+    if (event && event.pointerType !== 'mouse') {
+      setEraserCursor(null);
+    }
     if (boxGestureRef.current) {
       boxGestureRef.current = null;
       return;
@@ -707,6 +1006,8 @@ function PdfPageSurface({
     if (isErasing) {
       setIsErasing(false);
       erasedDuringDragRef.current.clear();
+      eraseSessionRecordedRef.current = false;
+      lastErasePtRef.current = null;
       return;
     }
 
@@ -752,7 +1053,7 @@ function PdfPageSurface({
           top: `${Math.min(draftRect.startY, draftRect.curY) * 100}%`,
           width: `${Math.abs(draftRect.curX - draftRect.startX) * 100}%`,
           height: `${Math.abs(draftRect.curY - draftRect.startY) * 100}%`,
-          backgroundColor: HIGHLIGHT_COLORS[activeColor].bg,
+          backgroundColor: resolveHighlightRgba(activeColor),
         }
     : null;
 
@@ -761,7 +1062,9 @@ function PdfPageSurface({
       ? 'cursor-crosshair touch-none'
       : toolMode === 'draw'
         ? drawTool === 'eraser'
-          ? 'cursor-cell touch-none'
+          ? eraserMode === 'partial'
+            ? 'cursor-none touch-none'
+            : 'cursor-cell touch-none'
           : 'cursor-crosshair touch-none'
         : 'pointer-events-none';
 
@@ -833,6 +1136,15 @@ function PdfPageSurface({
       {/* Interactive Highlight, Text Box & Draw Capture Overlay */}
       <div
         ref={overlayRef}
+        onPointerEnter={(e) => {
+          if (toolMode === 'draw' && drawTool === 'eraser' && eraserMode === 'partial') {
+            const pt = getNormalizedPoint(e);
+            if (pt) setEraserCursor(pt);
+          }
+        }}
+        onPointerLeave={() => {
+          setEraserCursor(null);
+        }}
         onPointerDown={handleOverlayPointerDown}
         onPointerMove={handleOverlayPointerMove}
         onPointerUp={handleOverlayPointerUp}
@@ -850,7 +1162,7 @@ function PdfPageSurface({
               top: `${hl.y * 100}%`,
               width: `${hl.w * 100}%`,
               height: `${hl.h * 100}%`,
-              backgroundColor: HIGHLIGHT_COLORS[hl.color].bg,
+              backgroundColor: resolveHighlightRgba(hl.color),
               mixBlendMode: 'multiply',
             }}
           >
@@ -916,6 +1228,7 @@ function PdfPageSurface({
                     title="Kéo để di chuyển ô văn bản"
                     onPointerDown={(e) => {
                       e.stopPropagation();
+                      onCommitHistorySnapshot();
                       boxGestureRef.current = {
                         kind: 'move',
                         id: tb.id,
@@ -948,14 +1261,19 @@ function PdfPageSurface({
               )}
 
               <textarea
+                data-pdf-textbox="true"
                 value={tb.text}
                 autoFocus={isSelected && tb.text.length === 0}
                 onFocus={() => onSelectTextBox(tb.id)}
                 onChange={(e) =>
-                  onUpdateTextBox(tb.id, {
-                    text: e.target.value.slice(0, 2000),
-                    updatedAt: Date.now(),
-                  })
+                  onUpdateTextBox(
+                    tb.id,
+                    {
+                      text: e.target.value.slice(0, 2000),
+                      updatedAt: Date.now(),
+                    },
+                    { recordHistory: true, mode: 'text' }
+                  )
                 }
                 placeholder={isSelected || toolMode === 'text' ? 'Nhập văn bản...' : ''}
                 spellCheck={false}
@@ -977,6 +1295,7 @@ function PdfPageSurface({
                   title="Kéo để đổi kích thước khung"
                   onPointerDown={(e) => {
                     e.stopPropagation();
+                    onCommitHistorySnapshot();
                     boxGestureRef.current = {
                       kind: 'resize',
                       id: tb.id,
@@ -1011,6 +1330,26 @@ function PdfPageSurface({
                 : { ...draftStyle, mixBlendMode: 'multiply' }
             }
           />
+        )}
+
+        {toolMode === 'draw' && drawTool === 'eraser' && eraserMode === 'partial' && eraserCursor && (
+          <div
+            aria-hidden="true"
+            style={{
+              left: `${eraserCursor.x * 100}%`,
+              top: `${eraserCursor.y * 100}%`,
+              width: `${(eraserSize / 1000) * 100}%`,
+              aspectRatio: '1 / 1',
+              transform: 'translate(-50%, -50%)',
+            }}
+            className={`pointer-events-none absolute z-30 rounded-full border-2 flex items-center justify-center ${
+              isErasing
+                ? 'border-rose-500 bg-rose-400/25 shadow-[0_0_0_1.5px_rgba(255,255,255,0.9)]'
+                : 'border-rose-500/85 bg-white/35 shadow-[0_0_0_1.5px_rgba(15,23,42,0.45)]'
+            }`}
+          >
+            <span className="w-1 h-1 rounded-full bg-rose-600/85" />
+          </div>
         )}
       </div>
 
@@ -1074,9 +1413,38 @@ export function InteractivePdfModal({
 
   const [toolMode, setToolMode] = useState<ToolMode>('read');
   const [drawTool, setDrawTool] = useState<DrawTool>('pen');
-  const [penColor, setPenColor] = useState<string>('#dc2626');
+  const [eraserMode, setEraserMode] = useState<EraserMode>('partial');
+  const [eraserSize, setEraserSize] = useState<number>(24);
   const [penWidth, setPenWidth] = useState<number>(6);
-  const [activeColor, setActiveColor] = useState<HighlightColorKey>('yellow');
+  const [toolPalettes, setToolPalettes] = useState<ToolColorPalettes>(() => {
+    try {
+      const raw = window.localStorage.getItem(PALETTES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<ToolColorPalettes>;
+        const validList = (arr: unknown, fallback: string[]) =>
+          Array.isArray(arr) &&
+          arr.length === 4 &&
+          arr.every((c) => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c))
+            ? (arr as string[])
+            : fallback;
+        return {
+          draw: validList(parsed.draw, DEFAULT_TOOL_PALETTES.draw),
+          text: validList(parsed.text, DEFAULT_TOOL_PALETTES.text),
+          highlight: validList(parsed.highlight, DEFAULT_TOOL_PALETTES.highlight),
+        };
+      }
+    } catch {
+      // Ignore storage failures
+    }
+    return DEFAULT_TOOL_PALETTES;
+  });
+  const [drawColorIdx, setDrawColorIdx] = useState<number>(1);
+  const [textColorIdx, setTextColorIdx] = useState<number>(0);
+  const [highlightColorIdx, setHighlightColorIdx] = useState<number>(0);
+
+  const penColor = toolPalettes.draw[drawColorIdx] || toolPalettes.draw[0];
+  const activeColor: HighlightColor =
+    toolPalettes.highlight[highlightColorIdx] || toolPalettes.highlight[0];
   const [confirmClearPage, setConfirmClearPage] = useState(false);
 
   const [textDefaults, setTextDefaults] = useState<TextBoxDefaults>(() => {
@@ -1110,6 +1478,8 @@ export function InteractivePdfModal({
   const [textBoxes, setTextBoxes] = useState<PdfTextBox[]>([]);
   const [selectedTextBoxId, setSelectedTextBoxId] = useState<string | null>(null);
   const [notes, setNotes] = useState<PdfNote[]>([]);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
 
   const [isNotesOpen, setIsNotesOpen] = useState(true);
   const [isPageManagerOpen, setIsPageManagerOpen] = useState(false);
@@ -1117,6 +1487,8 @@ export function InteractivePdfModal({
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [confirmResetPages, setConfirmResetPages] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isAutoLoadingDevice, setIsAutoLoadingDevice] = useState(false);
+  const [deviceAutoStatus, setDeviceAutoStatus] = useState<string | null>(null);
   const [driveSyncing, setDriveSyncing] = useState(false);
   const [driveStatusText, setDriveStatusText] = useState<string | null>(null);
   const [deviceCacheBytes, setDeviceCacheBytes] = useState<number>(0);
@@ -1134,16 +1506,35 @@ export function InteractivePdfModal({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const pageElementsRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const sourceBufferRef = useRef<ArrayBuffer | null>(null);
-  const localFileInputRef = useRef<HTMLInputElement | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const lastDriveSyncRef = useRef<number>(0);
+  const undoStackRef = useRef<
+    { highlights: PdfHighlight[]; strokes: PdfInkStroke[]; textBoxes: PdfTextBox[] }[]
+  >([]);
+  const redoStackRef = useRef<
+    { highlights: PdfHighlight[]; strokes: PdfInkStroke[]; textBoxes: PdfTextBox[] }[]
+  >([]);
+  const latestAnnotationsRef = useRef<{
+    highlights: PdfHighlight[];
+    strokes: PdfInkStroke[];
+    textBoxes: PdfTextBox[];
+  }>({ highlights: [], strokes: [], textBoxes: [] });
+  const textEditHistoryLockRef = useRef<{ id: string; until: number } | null>(null);
   const isVerifiedMember = Boolean(user && user.emailVerified);
   const effectiveDownloadUrl =
     backendUnavailable && directDownloadUrl ? directDownloadUrl : downloadUrl;
+  const resolvedDriveFileId = useMemo(
+    () => extractDriveIdFromUrl(directDownloadUrl) || extractDriveIdFromUrl(drivePreviewUrl),
+    [directDownloadUrl, drivePreviewUrl]
+  );
 
   const totalPages = pageSlots.length;
   const currentSlot = pageSlots[currentPage - 1];
+
+  useEffect(() => {
+    latestAnnotationsRef.current = { highlights, strokes, textBoxes };
+  }, [highlights, strokes, textBoxes]);
 
   useEffect(() => {
     try {
@@ -1162,9 +1553,23 @@ export function InteractivePdfModal({
   }, [textDefaults]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(PALETTES_STORAGE_KEY, JSON.stringify(toolPalettes));
+    } catch {
+      // Ignore storage failures
+    }
+  }, [toolPalettes]);
+
+  useEffect(() => {
     setConfirmClearPage(false);
     setConfirmResetPages(false);
   }, [currentPage, toolMode, isPageManagerOpen]);
+
+  useEffect(() => {
+    if (!deviceAutoStatus) return;
+    const t = window.setTimeout(() => setDeviceAutoStatus(null), 7000);
+    return () => window.clearTimeout(t);
+  }, [deviceAutoStatus]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -1288,6 +1693,18 @@ export function InteractivePdfModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flowMode, isOpen, pdfDoc]);
 
+  const shortcutHandlersRef = useRef<{
+    undo: () => void;
+    redo: () => void;
+    toggleFormat: (field: 'bold' | 'italic' | 'underline') => void;
+    stepFontSize: (delta: number) => void;
+  }>({
+    undo: () => undefined,
+    redo: () => undefined,
+    toggleFormat: () => undefined,
+    stepFontSize: () => undefined,
+  });
+
   useEffect(() => {
     if (!isOpen) return;
     const prevOverflow = document.body.style.overflow;
@@ -1295,6 +1712,10 @@ export function InteractivePdfModal({
 
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
+      const isSidebarNoteOrPageInput =
+        target?.getAttribute('data-sidebar-note') === 'true' ||
+        target?.getAttribute('data-page-input') === 'true';
+      const isPdfTextBox = target?.getAttribute('data-pdf-textbox') === 'true';
       const isTyping =
         target?.tagName === 'INPUT' ||
         target?.tagName === 'TEXTAREA' ||
@@ -1310,7 +1731,47 @@ export function InteractivePdfModal({
         }
         return;
       }
-      if (isTyping || !totalPages) return;
+
+      const mod = (event.ctrlKey || event.metaKey) && !event.altKey;
+      if (mod && !isSidebarNoteOrPageInput) {
+        const lowerKey = event.key.toLowerCase();
+        if (lowerKey === 'z') {
+          event.preventDefault();
+          if (event.shiftKey) {
+            shortcutHandlersRef.current.redo();
+          } else {
+            shortcutHandlersRef.current.undo();
+          }
+          return;
+        }
+        if (!event.shiftKey && lowerKey === 'b') {
+          event.preventDefault();
+          shortcutHandlersRef.current.toggleFormat('bold');
+          return;
+        }
+        if (!event.shiftKey && lowerKey === 'u') {
+          event.preventDefault();
+          shortcutHandlersRef.current.toggleFormat('underline');
+          return;
+        }
+        if (!event.shiftKey && lowerKey === 'i') {
+          event.preventDefault();
+          shortcutHandlersRef.current.toggleFormat('italic');
+          return;
+        }
+        if (event.key === ']' || event.code === 'BracketRight') {
+          event.preventDefault();
+          shortcutHandlersRef.current.stepFontSize(2);
+          return;
+        }
+        if (event.key === '[' || event.code === 'BracketLeft') {
+          event.preventDefault();
+          shortcutHandlersRef.current.stepFontSize(-2);
+          return;
+        }
+      }
+
+      if (isTyping || isPdfTextBox || !totalPages) return;
       if (event.key === 'ArrowRight') {
         jumpToPage(currentPage + 1);
       } else if (event.key === 'ArrowLeft') {
@@ -1337,6 +1798,10 @@ export function InteractivePdfModal({
     void loadPdfBookStateWithCloud(bookId, user?.uid, user?.emailVerified).then(
       ({ state, syncedFromCloud }) => {
         if (cancelled) return;
+        undoStackRef.current = [];
+        redoStackRef.current = [];
+        setCanUndo(false);
+        setCanRedo(false);
         setHighlights(state.highlights);
         setStrokes(state.strokes);
         setTextBoxes(state.textBoxes || []);
@@ -1652,36 +2117,154 @@ export function InteractivePdfModal({
     );
   }, [notes, noteScope, currentSlot, resolveNoteDisplayPage]);
 
-  const handleAddHighlight = useCallback((hl: PdfHighlight) => {
-    setHighlights((prev) => [...prev.slice(-499), hl]);
+  const pushHistorySnapshot = useCallback(() => {
+    const snap = latestAnnotationsRef.current;
+    undoStackRef.current.push({
+      highlights: [...snap.highlights],
+      strokes: [...snap.strokes],
+      textBoxes: [...snap.textBoxes],
+    });
+    if (undoStackRef.current.length > 60) {
+      undoStackRef.current.shift();
+    }
+    redoStackRef.current = [];
+    setCanUndo(true);
+    setCanRedo(false);
   }, []);
 
-  const handleDeleteHighlight = useCallback((id: string) => {
-    setHighlights((prev) => prev.filter((h) => h.id !== id));
+  const handleUndo = useCallback(() => {
+    const prevSnap = undoStackRef.current.pop();
+    if (!prevSnap) return;
+    const current = latestAnnotationsRef.current;
+    redoStackRef.current.push({
+      highlights: [...current.highlights],
+      strokes: [...current.strokes],
+      textBoxes: [...current.textBoxes],
+    });
+    if (redoStackRef.current.length > 60) {
+      redoStackRef.current.shift();
+    }
+    textEditHistoryLockRef.current = null;
+    setHighlights(prevSnap.highlights);
+    setStrokes(prevSnap.strokes);
+    setTextBoxes(prevSnap.textBoxes);
+    setSelectedTextBoxId((sel) =>
+      sel && prevSnap.textBoxes.some((tb) => tb.id === sel) ? sel : null
+    );
+    setCanUndo(undoStackRef.current.length > 0);
+    setCanRedo(true);
   }, []);
 
-  const handleAddStroke = useCallback((stroke: PdfInkStroke) => {
-    setStrokes((prev) => [...prev.slice(-599), stroke]);
+  const handleRedo = useCallback(() => {
+    const nextSnap = redoStackRef.current.pop();
+    if (!nextSnap) return;
+    const current = latestAnnotationsRef.current;
+    undoStackRef.current.push({
+      highlights: [...current.highlights],
+      strokes: [...current.strokes],
+      textBoxes: [...current.textBoxes],
+    });
+    if (undoStackRef.current.length > 60) {
+      undoStackRef.current.shift();
+    }
+    textEditHistoryLockRef.current = null;
+    setHighlights(nextSnap.highlights);
+    setStrokes(nextSnap.strokes);
+    setTextBoxes(nextSnap.textBoxes);
+    setSelectedTextBoxId((sel) =>
+      sel && nextSnap.textBoxes.some((tb) => tb.id === sel) ? sel : null
+    );
+    setCanUndo(true);
+    setCanRedo(redoStackRef.current.length > 0);
   }, []);
+
+  const handleAddHighlight = useCallback(
+    (hl: PdfHighlight) => {
+      pushHistorySnapshot();
+      setHighlights((prev) => [...prev.slice(-499), hl]);
+    },
+    [pushHistorySnapshot]
+  );
+
+  const handleDeleteHighlight = useCallback(
+    (id: string) => {
+      pushHistorySnapshot();
+      setHighlights((prev) => prev.filter((h) => h.id !== id));
+    },
+    [pushHistorySnapshot]
+  );
+
+  const handleAddStroke = useCallback(
+    (stroke: PdfInkStroke) => {
+      pushHistorySnapshot();
+      setStrokes((prev) => [...prev.slice(-599), stroke]);
+    },
+    [pushHistorySnapshot]
+  );
+
+  const handleBeginEraseSession = useCallback(() => {
+    pushHistorySnapshot();
+  }, [pushHistorySnapshot]);
 
   const handleDeleteStroke = useCallback((id: string) => {
     setStrokes((prev) => prev.filter((s) => s.id !== id));
   }, []);
 
-  const handleAddTextBox = useCallback((tb: PdfTextBox) => {
-    setTextBoxes((prev) => [...prev.slice(-299), tb]);
-  }, []);
+  const handleReplaceSlotStrokes = useCallback(
+    (slotId: string, nextSlotStrokes: PdfInkStroke[]) => {
+      const targetSlot = pageSlots.find((s) => s.id === slotId);
+      setStrokes((prev) => {
+        const kept = targetSlot
+          ? prev.filter((s) => !itemMatchesSlot(s, targetSlot))
+          : prev.filter((s) => s.slotId !== slotId);
+        return [...kept, ...nextSlotStrokes].slice(-800);
+      });
+    },
+    [pageSlots]
+  );
 
-  const handleUpdateTextBox = useCallback((id: string, patch: Partial<PdfTextBox>) => {
-    setTextBoxes((prev) =>
-      prev.map((tb) => (tb.id === id ? { ...tb, ...patch, updatedAt: Date.now() } : tb))
-    );
-  }, []);
+  const handleAddTextBox = useCallback(
+    (tb: PdfTextBox) => {
+      pushHistorySnapshot();
+      setTextBoxes((prev) => [...prev.slice(-299), tb]);
+    },
+    [pushHistorySnapshot]
+  );
 
-  const handleDeleteTextBox = useCallback((id: string) => {
-    setTextBoxes((prev) => prev.filter((tb) => tb.id !== id));
-    setSelectedTextBoxId((prev) => (prev === id ? null : prev));
-  }, []);
+  const handleUpdateTextBox = useCallback(
+    (
+      id: string,
+      patch: Partial<PdfTextBox>,
+      options?: { recordHistory?: boolean; mode?: 'text' | 'discrete' }
+    ) => {
+      const shouldRecord = options?.recordHistory !== false;
+      if (shouldRecord) {
+        if (options?.mode === 'text') {
+          const now = Date.now();
+          const lock = textEditHistoryLockRef.current;
+          if (!lock || lock.id !== id || now > lock.until) {
+            pushHistorySnapshot();
+          }
+          textEditHistoryLockRef.current = { id, until: now + 900 };
+        } else {
+          pushHistorySnapshot();
+        }
+      }
+      setTextBoxes((prev) =>
+        prev.map((tb) => (tb.id === id ? { ...tb, ...patch, updatedAt: Date.now() } : tb))
+      );
+    },
+    [pushHistorySnapshot]
+  );
+
+  const handleDeleteTextBox = useCallback(
+    (id: string) => {
+      pushHistorySnapshot();
+      setTextBoxes((prev) => prev.filter((tb) => tb.id !== id));
+      setSelectedTextBoxId((prev) => (prev === id ? null : prev));
+    },
+    [pushHistorySnapshot]
+  );
 
   const handleSelectTextBox = useCallback((nextId: string | null) => {
     setSelectedTextBoxId((prevId) => {
@@ -1700,35 +2283,43 @@ export function InteractivePdfModal({
     }
   }, [toolMode, handleSelectTextBox]);
 
-  const applyTextFormatChange = (patch: Partial<TextBoxDefaults>) => {
-    setTextDefaults((prev) => ({ ...prev, ...patch }));
-    if (selectedTextBoxId) {
-      handleUpdateTextBox(selectedTextBoxId, patch);
-    }
-  };
-
-  const handleUndoHighlight = () => {
-    if (!currentSlot) return;
-    setHighlights((prev) => {
-      for (let i = prev.length - 1; i >= 0; i -= 1) {
-        if (itemMatchesSlot(prev[i], currentSlot)) {
-          return [...prev.slice(0, i), ...prev.slice(i + 1)];
-        }
+  const applyTextFormatChange = useCallback(
+    (patch: Partial<TextBoxDefaults>) => {
+      setTextDefaults((prev) => ({ ...prev, ...patch }));
+      if (selectedTextBoxId) {
+        handleUpdateTextBox(selectedTextBoxId, patch, { recordHistory: true, mode: 'discrete' });
       }
-      return prev;
-    });
-  };
+    },
+    [selectedTextBoxId, handleUpdateTextBox]
+  );
 
-  const handleUndoStroke = () => {
-    if (!currentSlot) return;
-    setStrokes((prev) => {
-      for (let i = prev.length - 1; i >= 0; i -= 1) {
-        if (itemMatchesSlot(prev[i], currentSlot)) {
-          return [...prev.slice(0, i), ...prev.slice(i + 1)];
-        }
+  const handleUpdatePaletteSlot = useCallback(
+    (tool: keyof ToolColorPalettes, index: number, hex: string) => {
+      setToolPalettes((prev) => {
+        const nextList = [...prev[tool]];
+        nextList[index] = hex;
+        return { ...prev, [tool]: nextList };
+      });
+      if (tool === 'text') {
+        applyTextFormatChange({ color: hex });
       }
-      return prev;
-    });
+    },
+    [applyTextFormatChange]
+  );
+
+  shortcutHandlersRef.current = {
+    undo: handleUndo,
+    redo: handleRedo,
+    toggleFormat: (field) => {
+      const currentVal = selectedTextBox ? selectedTextBox[field] : textDefaults[field];
+      applyTextFormatChange({ [field]: !currentVal });
+    },
+    stepFontSize: (delta) => {
+      const currentSz = selectedTextBox ? selectedTextBox.fontSize : textDefaults.fontSize;
+      applyTextFormatChange({
+        fontSize: Math.max(10, Math.min(48, currentSz + delta)),
+      });
+    },
   };
 
   const handleClearPageStrokes = () => {
@@ -1737,6 +2328,7 @@ export function InteractivePdfModal({
       setConfirmClearPage(true);
       return;
     }
+    pushHistorySnapshot();
     setStrokes((prev) => prev.filter((s) => !itemMatchesSlot(s, currentSlot)));
     setConfirmClearPage(false);
   };
@@ -1830,37 +2422,132 @@ export function InteractivePdfModal({
     setConfirmResetPages(false);
   };
 
-  const handleImportLocalPdfFile = async (file: File | undefined | null) => {
-    if (!file) return;
-    setIsLoadingDoc(true);
+  const applyLoadedBuffer = async (buffer: ArrayBuffer) => {
+    const doc = await openPdfDocumentWithFallback(buffer);
+    sourceBufferRef.current = buffer;
+    setLoadedFromDeviceCache(true);
+    void getDeviceStorageSummary().then((summary) => {
+      setDeviceCacheBytes(summary.cachedPdfBytes);
+    });
+    try {
+      const p1 = await doc.getPage(1);
+      const vp = p1.getViewport({ scale: 1 });
+      if (vp.height > 0) {
+        setDefaultAspectRatio(vp.width / vp.height);
+      }
+    } catch {
+      // Keep default ratio
+    }
+    setPdfDoc(doc);
+    setPdfBasePages(doc.numPages);
     setDocError(null);
     setDocErrorDetail(null);
     setUseDriveEmbed(false);
+    setIsLoadingDoc(false);
+  };
+
+  const handleDownloadWithTracking = async (event?: React.MouseEvent<HTMLAnchorElement>) => {
+    recordPdfDownloadAttempt({ bookId, title, pdfUrl });
+    if (backendUnavailable || !effectiveDownloadUrl.startsWith('/')) {
+      return;
+    }
+    event?.preventDefault();
     try {
-      const buffer = await saveLocalFilePdfToDeviceCache(bookId, pdfUrl, file);
-      const doc = await openPdfDocumentWithFallback(buffer);
-      sourceBufferRef.current = buffer;
-      setLoadedFromDeviceCache(true);
+      const res = await fetch(effectiveDownloadUrl, { credentials: 'same-origin' });
+      if (!res.ok) {
+        if (directDownloadUrl) {
+          window.open(directDownloadUrl, '_blank', 'noopener,noreferrer');
+        }
+        return;
+      }
+      const buffer = await res.arrayBuffer();
+      if (!isLikelyPdfBuffer(buffer)) {
+        if (directDownloadUrl) {
+          window.open(directDownloadUrl, '_blank', 'noopener,noreferrer');
+        }
+        return;
+      }
+      await cacheValidatedPdfBuffer(bookId, pdfUrl, buffer);
       void getDeviceStorageSummary().then((summary) => {
         setDeviceCacheBytes(summary.cachedPdfBytes);
       });
-      try {
-        const p1 = await doc.getPage(1);
-        const vp = p1.getViewport({ scale: 1 });
-        if (vp.height > 0) {
-          setDefaultAspectRatio(vp.width / vp.height);
-        }
-      } catch {
-        // Keep default ratio
+      const blob = new Blob([buffer], { type: 'application/pdf' });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const safeName = title.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 60) || 'Document';
+      a.href = blobUrl;
+      a.download = `${safeName}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+      setDeviceAutoStatus('Đã tải PDF và lưu sẵn vào bộ nhớ trình duyệt để mở ngay lập tức.');
+    } catch {
+      if (directDownloadUrl) {
+        window.open(directDownloadUrl, '_blank', 'noopener,noreferrer');
       }
-      setPdfDoc(doc);
-      setPdfBasePages(doc.numPages);
-      setIsLoadingDoc(false);
+    }
+  };
+
+  const handleAutoOpenDownloadedPdf = async () => {
+    setIsAutoLoadingDevice(true);
+    setDeviceAutoStatus(null);
+    try {
+      const result = await autoResolveDownloadedPdfFromDevice({
+        bookId,
+        title,
+        pdfUrl,
+        driveAccessToken: getCachedDriveAccessToken(),
+        driveFileId: resolvedDriveFileId,
+      });
+      await applyLoadedBuffer(result.buffer);
+      setDeviceAutoStatus(
+        result.matchedFileName
+          ? `Đã tự động nhận đúng tệp "${result.matchedFileName}".`
+          : 'Đã tự động mở từ bộ nhớ trình duyệt.'
+      );
     } catch (err) {
-      const detail = err instanceof Error ? err.message : String(err);
-      setDocError('Không thể đọc tệp PDF bạn vừa chọn.');
-      setDocErrorDetail(detail ? detail.slice(0, 180) : null);
-      setIsLoadingDoc(false);
+      const code = err instanceof Error ? err.message : String(err);
+      if (code === 'AbortError' || /user aborted/i.test(code)) {
+        setIsAutoLoadingDevice(false);
+        return;
+      }
+
+      // If same-origin endpoint or server proxy works, silently auto-load exact PDF
+      if (pdfUrl.startsWith('/')) {
+        try {
+          const fallbackAttempt = await loadPdfArrayBufferWithDeviceCache(
+            bookId,
+            pdfUrl,
+            undefined,
+            undefined,
+            { forceRefresh: true }
+          );
+          await applyLoadedBuffer(fallbackAttempt.data);
+          setDeviceAutoStatus('Đã tự động nạp đúng tệp PDF của tài liệu này.');
+          setIsAutoLoadingDevice(false);
+          return;
+        } catch {
+          // Continue to contextual status guidance
+        }
+      }
+
+      if (code === 'NO_MATCHING_DOWNLOAD') {
+        setDeviceAutoStatus(
+          `Chưa tìm thấy tệp PDF vừa tải khớp với "${title}" trong thư mục Downloads (hệ thống chặn nạp nhầm tệp khác). Hãy bấm "Tải PDF" trước rồi thử lại.`
+        );
+      } else if (
+        code === 'AUTO_PICK_UNSUPPORTED' ||
+        /SecurityError|Cross origin|sub frames/i.test(code)
+      ) {
+        setDeviceAutoStatus(
+          'Trình duyệt hoặc khung xem nhúng không cho quét tự động thư mục Downloads — hãy mở trang ở tab Chrome/Edge mới hoặc bấm "Tải PDF" trực tiếp.'
+        );
+      } else {
+        setDeviceAutoStatus(code || 'Chưa thể tự động nạp tệp PDF vừa tải.');
+      }
+    } finally {
+      setIsAutoLoadingDevice(false);
     }
   };
 
@@ -2111,30 +2798,37 @@ export function InteractivePdfModal({
           </div>
 
           {toolMode === 'highlight' && (
-            <div className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg bg-[#070B14] border border-slate-800">
-              {(Object.keys(HIGHLIGHT_COLORS) as HighlightColorKey[]).map((key) => (
+            <div className="inline-flex items-center gap-1.5">
+              <FourSlotColorBar
+                colors={toolPalettes.highlight}
+                activeIndex={highlightColorIdx}
+                activeColor={activeColor}
+                onSelectSlot={(idx) => setHighlightColorIdx(idx)}
+                onUpdateSlotColor={(idx, hex) => handleUpdatePaletteSlot('highlight', idx, hex)}
+                labelPrefix="Tô vùng"
+              />
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-[#070B14] border border-slate-800">
                 <button
-                  key={key}
                   type="button"
-                  onClick={() => setActiveColor(key)}
-                  title={`Màu ${HIGHLIGHT_COLORS[key].label}`}
-                  aria-label={`Chọn màu highlight ${HIGHLIGHT_COLORS[key].label}`}
-                  className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${HIGHLIGHT_COLORS[key].swatch} ${
-                    activeColor === key
-                      ? 'ring-2 ring-white ring-offset-1 ring-offset-[#070B14] scale-110'
-                      : 'opacity-70 hover:opacity-100'
-                  }`}
-                />
-              ))}
-              <button
-                type="button"
-                onClick={handleUndoHighlight}
-                disabled={pageHighlights.length === 0}
-                title="Hoàn tác vùng tô sáng gần nhất"
-                className="ml-0.5 p-0.5 text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
-              >
-                <Undo2 className="w-3.5 h-3.5" />
-              </button>
+                  onClick={handleUndo}
+                  disabled={!canUndo}
+                  title="Hoàn tác"
+                  aria-label="Hoàn tác"
+                  className="p-1 rounded-md text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedo}
+                  disabled={!canRedo}
+                  title="Làm lại"
+                  aria-label="Làm lại"
+                  className="p-1 rounded-md text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           )}
 
@@ -2182,6 +2876,7 @@ export function InteractivePdfModal({
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
             <input
+              data-page-input="true"
               type="text"
               inputMode="numeric"
               value={pageInput}
@@ -2241,25 +2936,18 @@ export function InteractivePdfModal({
             </span>
           </button>
 
-          <input
-            ref={localFileInputRef}
-            type="file"
-            accept="application/pdf,.pdf"
-            className="hidden"
-            onChange={(e) => {
-              const chosen = e.target.files?.[0];
-              e.target.value = '';
-              void handleImportLocalPdfFile(chosen);
-            }}
-          />
-
           <button
             type="button"
-            onClick={() => localFileInputRef.current?.click()}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#070B14] border border-slate-800 hover:border-emerald-400/50 text-xs font-medium text-slate-200 hover:text-emerald-300 transition-colors cursor-pointer"
-            title="Mở tệp PDF có sẵn trên máy và lưu vào bộ nhớ trình đọc"
+            disabled={isAutoLoadingDevice}
+            onClick={() => void handleAutoOpenDownloadedPdf()}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#070B14] border border-slate-800 hover:border-emerald-400/50 disabled:opacity-50 text-xs font-medium text-slate-200 hover:text-emerald-300 transition-colors cursor-pointer"
+            title="Tự động nhận và nạp đúng tệp PDF vừa tải về máy"
           >
-            <Upload className="w-3.5 h-3.5" />
+            {isAutoLoadingDevice ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Upload className="w-3.5 h-3.5" />
+            )}
             <span className="hidden xl:inline">Mở từ máy</span>
           </button>
 
@@ -2268,6 +2956,7 @@ export function InteractivePdfModal({
             target={backendUnavailable && directDownloadUrl ? '_blank' : undefined}
             rel={backendUnavailable && directDownloadUrl ? 'noopener noreferrer' : undefined}
             download={backendUnavailable && directDownloadUrl ? undefined : true}
+            onClick={(e) => void handleDownloadWithTracking(e)}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#070B14] border border-slate-800 hover:border-cyan-400/50 text-xs font-medium text-slate-200 hover:text-cyan-300 transition-colors"
             title="Tải file PDF gốc về máy"
           >
@@ -2410,23 +3099,42 @@ export function InteractivePdfModal({
                 </button>
               </div>
 
-              {/* Text Color Swatches */}
-              <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#070B14] border border-slate-800">
-                {PEN_COLORS.map((c) => (
-                  <button
-                    key={`tb-col-${c.hex}`}
-                    type="button"
-                    onClick={() => applyTextFormatChange({ color: c.hex })}
-                    title={`Màu chữ ${c.label}`}
-                    aria-label={`Chọn màu chữ ${c.label}`}
-                    style={{ backgroundColor: c.hex }}
-                    className={`w-4 h-4 rounded-full cursor-pointer transition-transform border border-white/25 ${
-                      activeStyle.color === c.hex
-                        ? 'ring-2 ring-white ring-offset-1 ring-offset-[#070B14] scale-115'
-                        : 'opacity-80 hover:opacity-100'
-                    }`}
-                  />
-                ))}
+              {/* 4-Slot Customizable Text Colors + Circular Color Wheel */}
+              <FourSlotColorBar
+                colors={toolPalettes.text}
+                activeIndex={textColorIdx}
+                activeColor={activeStyle.color}
+                onSelectSlot={(idx) => {
+                  setTextColorIdx(idx);
+                  const chosen = toolPalettes.text[idx];
+                  if (chosen) applyTextFormatChange({ color: chosen });
+                }}
+                onUpdateSlotColor={(idx, hex) => handleUpdatePaletteSlot('text', idx, hex)}
+                labelPrefix="Chữ"
+              />
+
+              {/* Undo / Redo for Text */}
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-[#070B14] border border-slate-800">
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={!canUndo}
+                  title="Hoàn tác"
+                  aria-label="Hoàn tác"
+                  className="p-1.5 rounded-md text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedo}
+                  disabled={!canRedo}
+                  title="Làm lại"
+                  aria-label="Làm lại"
+                  className="p-1.5 rounded-md text-slate-300 hover:text-white disabled:opacity-35 cursor-pointer"
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
 
@@ -2483,70 +3191,127 @@ export function InteractivePdfModal({
               ))}
             </div>
 
-            {/* 8 Pen Colors */}
-            {drawTool !== 'eraser' && (
+            {/* 4-Slot Customizable Pen Colors + Circular Color Wheel + Free Brush Size Slider */}
+            {drawTool !== 'eraser' ? (
               <>
-                <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#070B14] border border-slate-800">
-                  {PEN_COLORS.map((c) => (
-                    <button
-                      key={c.hex}
-                      type="button"
-                      onClick={() => setPenColor(c.hex)}
-                      title={`Màu ${c.label}`}
-                      aria-label={`Chọn màu bút ${c.label}`}
-                      style={{ backgroundColor: c.hex }}
-                      className={`w-4 h-4 rounded-full cursor-pointer transition-transform border border-white/25 ${
-                        penColor === c.hex
-                          ? 'ring-2 ring-white ring-offset-1 ring-offset-[#070B14] scale-115'
-                          : 'opacity-80 hover:opacity-100'
-                      }`}
-                    />
-                  ))}
-                </div>
+                <FourSlotColorBar
+                  colors={toolPalettes.draw}
+                  activeIndex={drawColorIdx}
+                  activeColor={penColor}
+                  onSelectSlot={(idx) => setDrawColorIdx(idx)}
+                  onUpdateSlotColor={(idx, hex) => handleUpdatePaletteSlot('draw', idx, hex)}
+                  labelPrefix="Bút"
+                />
 
-                {/* 3 Stroke Widths */}
-                <div className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#070B14] border border-slate-800">
-                  {PEN_WIDTHS.map((w) => (
+                <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#070B14] border border-slate-800">
+                  <span
+                    className="w-5 h-5 rounded flex items-center justify-center shrink-0"
+                    title={`Kích cỡ cọ: ${penWidth}px`}
+                  >
+                    <span
+                      className="rounded-full block transition-all"
+                      style={{
+                        width: `${Math.max(3, Math.min(18, penWidth))}px`,
+                        height: `${Math.max(3, Math.min(18, penWidth))}px`,
+                        backgroundColor: penColor === '#0f172a' ? '#e2e8f0' : penColor,
+                      }}
+                    />
+                  </span>
+                  <input
+                    type="range"
+                    min={1}
+                    max={30}
+                    step={1}
+                    value={penWidth}
+                    onChange={(e) => setPenWidth(Number(e.target.value))}
+                    aria-label="Kích cỡ cọ"
+                    className="w-24 sm:w-28 h-1.5 rounded-lg bg-slate-800 accent-emerald-400 cursor-pointer"
+                  />
+                  <span className="text-[11px] font-mono text-slate-300 min-w-[30px] text-right">
+                    {penWidth}px
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center p-0.5 rounded-lg bg-[#070B14] border border-slate-800">
+                  {(
+                    [
+                      { id: 'partial', label: 'Tẩy từng phần' },
+                      { id: 'stroke', label: 'Tẩy toàn phần' },
+                    ] as const
+                  ).map(({ id, label }) => (
                     <button
-                      key={w.value}
+                      key={id}
                       type="button"
-                      onClick={() => setPenWidth(w.value)}
-                      title={`Cỡ nét: ${w.label}`}
-                      aria-label={`Chọn cỡ nét ${w.label}`}
-                      className={`w-6 h-6 rounded-md flex items-center justify-center cursor-pointer transition-colors ${
-                        penWidth === w.value
-                          ? 'bg-emerald-400/20 ring-1 ring-emerald-400'
-                          : 'hover:bg-slate-800'
+                      onClick={() => setEraserMode(id)}
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                        eraserMode === id
+                          ? 'bg-rose-400 text-slate-950 font-semibold'
+                          : 'text-slate-300 hover:text-white'
                       }`}
                     >
-                      <span
-                        className="rounded-full block"
-                        style={{
-                          width: `${w.dotPx}px`,
-                          height: `${w.dotPx}px`,
-                          backgroundColor: penColor === '#0f172a' ? '#e2e8f0' : penColor,
-                        }}
-                      />
+                      {label}
                     </button>
                   ))}
                 </div>
-              </>
+
+                {eraserMode === 'partial' && (
+                  <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#070B14] border border-slate-800">
+                    <span
+                      className="w-5 h-5 rounded flex items-center justify-center shrink-0"
+                      title={`Kích thước vùng tẩy: ${eraserSize}px`}
+                    >
+                      <span
+                        className="rounded-full block border-2 border-rose-400 bg-rose-400/20 transition-all"
+                        style={{
+                          width: `${Math.max(6, Math.min(20, Math.round(eraserSize * 0.25)))}px`,
+                          height: `${Math.max(6, Math.min(20, Math.round(eraserSize * 0.25)))}px`,
+                        }}
+                      />
+                    </span>
+                    <input
+                      type="range"
+                      min={6}
+                      max={80}
+                      step={1}
+                      value={eraserSize}
+                      onChange={(e) => setEraserSize(Number(e.target.value))}
+                      aria-label="Kích thước vùng tẩy"
+                      className="w-24 sm:w-28 h-1.5 rounded-lg bg-slate-800 accent-rose-400 cursor-pointer"
+                    />
+                    <span className="text-[11px] font-mono text-slate-300 min-w-[30px] text-right">
+                      {eraserSize}px
+                    </span>
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
-            <span className="hidden md:inline font-mono text-[11px] text-slate-400">
+          <div className="flex items-center gap-1.5 text-xs">
+            <span className="hidden md:inline font-mono text-[11px] text-slate-400 mr-1">
               {pageStrokes.length} nét trên trang {currentPage}
             </span>
             <button
               type="button"
-              onClick={handleUndoStroke}
-              disabled={pageStrokes.length === 0}
+              onClick={handleUndo}
+              disabled={!canUndo}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#070B14] border border-slate-800 hover:border-slate-600 text-slate-200 disabled:opacity-35 cursor-pointer"
-              title="Hoàn tác nét gần nhất trên trang này"
+              title="Hoàn tác"
             >
               <Undo2 className="w-3.5 h-3.5" />
               <span>Hoàn tác</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={!canRedo}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#070B14] border border-slate-800 hover:border-slate-600 text-slate-200 disabled:opacity-35 cursor-pointer"
+              title="Làm lại"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+              <span>Làm lại</span>
             </button>
             <button
               type="button"
@@ -2563,6 +3328,20 @@ export function InteractivePdfModal({
               <span>{confirmClearPage ? 'Bấm lần nữa để xóa' : 'Xóa trang'}</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {deviceAutoStatus && (
+        <div className="shrink-0 border-b border-cyan-500/30 bg-[#081A24] px-4 py-1.5 flex items-center justify-between gap-2 text-xs text-cyan-100">
+          <span>{deviceAutoStatus}</span>
+          <button
+            type="button"
+            onClick={() => setDeviceAutoStatus(null)}
+            className="text-slate-400 hover:text-white cursor-pointer"
+            aria-label="Đóng thông báo"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -2619,6 +3398,7 @@ export function InteractivePdfModal({
                     target={backendUnavailable && directDownloadUrl ? '_blank' : undefined}
                     rel={backendUnavailable && directDownloadUrl ? 'noopener noreferrer' : undefined}
                     download={backendUnavailable && directDownloadUrl ? undefined : true}
+                    onClick={(e) => void handleDownloadWithTracking(e)}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -2626,10 +3406,15 @@ export function InteractivePdfModal({
                   </a>
                   <button
                     type="button"
-                    onClick={() => localFileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-400/50 bg-emerald-400/15 hover:bg-emerald-400/25 text-emerald-200 font-semibold cursor-pointer"
+                    disabled={isAutoLoadingDevice}
+                    onClick={() => void handleAutoOpenDownloadedPdf()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-400/50 bg-emerald-400/15 hover:bg-emerald-400/25 disabled:opacity-50 text-emerald-200 font-semibold cursor-pointer"
                   >
-                    <Upload className="w-3.5 h-3.5" />
+                    {isAutoLoadingDevice ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
                     Nạp PDF từ máy
                   </button>
                   <button
@@ -2671,10 +3456,15 @@ export function InteractivePdfModal({
                 </button>
                 <button
                   type="button"
-                  onClick={() => localFileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-400/50 bg-emerald-400/15 hover:bg-emerald-400/25 text-emerald-200 text-xs font-semibold cursor-pointer"
+                  disabled={isAutoLoadingDevice}
+                  onClick={() => void handleAutoOpenDownloadedPdf()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-400/50 bg-emerald-400/15 hover:bg-emerald-400/25 disabled:opacity-50 text-emerald-200 text-xs font-semibold cursor-pointer"
                 >
-                  <Upload className="w-3.5 h-3.5" />
+                  {isAutoLoadingDevice ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
                   Nạp PDF từ máy
                 </button>
                 <a
@@ -2682,6 +3472,7 @@ export function InteractivePdfModal({
                   target={backendUnavailable && directDownloadUrl ? '_blank' : undefined}
                   rel={backendUnavailable && directDownloadUrl ? 'noopener noreferrer' : undefined}
                   download={backendUnavailable && directDownloadUrl ? undefined : true}
+                  onClick={(e) => void handleDownloadWithTracking(e)}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -2723,6 +3514,8 @@ export function InteractivePdfModal({
                 defaultAspectRatio={defaultAspectRatio}
                 toolMode={toolMode}
                 drawTool={drawTool}
+                eraserMode={eraserMode}
+                eraserSize={eraserSize}
                 penColor={penColor}
                 penWidth={penWidth}
                 activeColor={activeColor}
@@ -2735,9 +3528,12 @@ export function InteractivePdfModal({
                 onAddHighlight={handleAddHighlight}
                 onDeleteHighlight={handleDeleteHighlight}
                 onAddStroke={handleAddStroke}
+                onBeginEraseSession={handleBeginEraseSession}
                 onDeleteStroke={handleDeleteStroke}
+                onReplaceSlotStrokes={handleReplaceSlotStrokes}
                 onAddTextBox={handleAddTextBox}
                 onUpdateTextBox={handleUpdateTextBox}
+                onCommitHistorySnapshot={pushHistorySnapshot}
                 onDeleteTextBox={handleDeleteTextBox}
                 shouldRender
               />
@@ -2769,6 +3565,8 @@ export function InteractivePdfModal({
                     defaultAspectRatio={defaultAspectRatio}
                     toolMode={toolMode}
                     drawTool={drawTool}
+                    eraserMode={eraserMode}
+                    eraserSize={eraserSize}
                     penColor={penColor}
                     penWidth={penWidth}
                     activeColor={activeColor}
@@ -2781,9 +3579,12 @@ export function InteractivePdfModal({
                     onAddHighlight={handleAddHighlight}
                     onDeleteHighlight={handleDeleteHighlight}
                     onAddStroke={handleAddStroke}
+                    onBeginEraseSession={handleBeginEraseSession}
                     onDeleteStroke={handleDeleteStroke}
+                    onReplaceSlotStrokes={handleReplaceSlotStrokes}
                     onAddTextBox={handleAddTextBox}
                     onUpdateTextBox={handleUpdateTextBox}
+                    onCommitHistorySnapshot={pushHistorySnapshot}
                     onDeleteTextBox={handleDeleteTextBox}
                     shouldRender={renderedPages.has(pg) || Math.abs(pg - currentPage) <= 1}
                     showPageBadge
@@ -3107,6 +3908,7 @@ export function InteractivePdfModal({
 
               <form onSubmit={handleAddNote} className="space-y-1.5">
                 <textarea
+                  data-sidebar-note="true"
                   value={newNoteText}
                   onChange={(e) => setNewNoteText(e.target.value)}
                   rows={2}
@@ -3134,7 +3936,9 @@ export function InteractivePdfModal({
               {toolMode === 'draw' && (
                 <p className="text-[11px] text-emerald-200/90 bg-emerald-400/10 border border-emerald-400/25 rounded-lg px-2.5 py-1.5">
                   {drawTool === 'eraser'
-                    ? 'Đang bật Tẩy: chạm hoặc kéo qua nét vẽ muốn xóa.'
+                    ? eraserMode === 'partial'
+                      ? 'Đang bật Tẩy từng phần: di chuyển vùng tròn để xóa chi tiết nét vẽ.'
+                      : 'Đang bật Tẩy toàn phần: chạm hoặc kéo qua nét vẽ muốn xóa.'
                     : 'Đang bật chế độ Viết: viết/vẽ trực tiếp bằng chuột, ngón tay hoặc bút cảm ứng — tiến trình tự động lưu.'}
                 </p>
               )}
@@ -3191,6 +3995,7 @@ export function InteractivePdfModal({
                       {editingNoteId === note.id ? (
                         <div className="space-y-1.5">
                           <textarea
+                            data-sidebar-note="true"
                             value={editingNoteText}
                             onChange={(e) => setEditingNoteText(e.target.value)}
                             rows={3}

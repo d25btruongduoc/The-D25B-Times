@@ -7,6 +7,7 @@ import {
 } from './pdfDeviceStorage';
 
 export type HighlightColorKey = 'yellow' | 'green' | 'blue' | 'pink';
+export type HighlightColor = HighlightColorKey | string;
 export type PenKind = 'pen' | 'highlighter' | 'dashed';
 export type TextBoxFontFamily = 'sans' | 'serif' | 'mono';
 export type BlankPaperStyle = 'plain' | 'lined' | 'grid';
@@ -28,7 +29,7 @@ export interface PdfHighlight {
   y: number; // normalized 0..1
   w: number; // normalized 0..1
   h: number; // normalized 0..1
-  color: HighlightColorKey;
+  color: HighlightColor;
   createdAt: number;
 }
 
@@ -118,7 +119,9 @@ function safeParseHighlights(raw: unknown): PdfHighlight[] {
           typeof item.y === 'number' &&
           typeof item.w === 'number' &&
           typeof item.h === 'number' &&
-          ['yellow', 'green', 'blue', 'pink'].includes(item.color)
+          typeof item.color === 'string' &&
+          (['yellow', 'green', 'blue', 'pink'].includes(item.color) ||
+            HEX_COLOR_RE.test(item.color))
       )
       .map((item) => ({
         ...item,

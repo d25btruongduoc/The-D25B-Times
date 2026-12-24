@@ -768,13 +768,7 @@ export const COURSES: CourseItem[] = [
         ],
       },
     ],
-    links: [
-      {
-        label: 'Danh sách chia nhóm thuyết trình (Google Sheets)',
-        url: 'https://docs.google.com/spreadsheets/d/1qwJIdXISVJ2jJIiYCl96r4cZyXI-5jMrMA9zCBIf6Cc/edit?usp=sharing',
-        kind: 'sheets',
-      },
-    ],
+    links: [],
   },
   {
     id: 'phapluat',
@@ -1223,7 +1217,7 @@ export const COURSES: CourseItem[] = [
     semesterKey: 'y1-hk2',
     category: 'Thực tập',
     summary:
-      'Danh sách chia lớp – TKB thực tập, quy định chuẩn bị phiếu điểm danh dán ảnh và hướng dẫn trực tiếp xin học bù tại Văn phòng Bộ môn Sinh lý.',
+      'Quy định chuẩn bị phiếu điểm danh dán ảnh và hướng dẫn trực tiếp xin học bù tại Văn phòng Bộ môn Sinh lý.',
     highlights: [
       'Lưu ý lịch học: Chiều 15/04 học bài Hô hấp ký',
       'Cắt Phiếu điểm danh ở trang cuối sách, dán ảnh, ghi thông tin nhóm thực tập',
@@ -1240,13 +1234,7 @@ export const COURSES: CourseItem[] = [
         ],
       },
     ],
-    links: [
-      {
-        label: 'Danh sách chia lớp & TKB Thực tập Sinh lý (Drive)',
-        url: 'https://docs.google.com/folderview?id=1fwFcp-fF53A2MVCXwJjaCMrwe2AaVAJu',
-        kind: 'drive',
-      },
-    ],
+    links: [],
   },
   {
     id: 'gdtc3',
