@@ -269,6 +269,22 @@ const DRIVE_DOWNLOAD_CATALOG: Record<string, DriveCatalogEntry> = {
     utf8Filename: 'Trắc nghiệm Sinh lý YDS 2022.pdf',
     inlineAllowed: true,
   },
+  'tacn-english-in-pharmacy': {
+    folderId: '1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94',
+    fallbackFileId: '1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94',
+    asciiFilename: 'English_in_Pharmacy_Luisa_Benigni.pdf',
+    utf8Filename: 'English in Pharmacy – Luisa Benigni.pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
+  'tacn-pharmacy-writing': {
+    folderId: '1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1',
+    fallbackFileId: '1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1',
+    asciiFilename: 'English_for_Pharmacy_Writing_Oral_Communication.pdf',
+    utf8Filename: 'English for Pharmacy Writing & Oral Communication.pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
   ...SLIDE_CATALOG_ENTRIES,
 };
 

@@ -971,6 +971,7 @@ export function StudyView({
 
   const firstPreviewableUrl = useMemo(() => {
     if (!activeCourse) return null;
+    if (activeCourse.specialTool === 'tacn-ebook-reader') return null;
     return activeCourse.links.find((l) => getPreviewInfo(l.url, 'list') !== null)?.url ?? null;
   }, [activeCourse]);
 
@@ -1330,12 +1331,19 @@ export function StudyView({
                   )
                 : [];
             const hasSideBookCover = activeCourse.specialTool === 'gpsl-book-reader';
+            const hasTacnEbooks = activeCourse.specialTool === 'tacn-ebook-reader';
             const regularLinks =
               reportSubmissionLinks.length > 0
                 ? activeCourse.links.filter((l) => !reportSubmissionLinks.includes(l))
                 : hasSideBookCover
                   ? activeCourse.links.filter((l) => !/^\d+\.\s/.test(l.label))
-                  : activeCourse.links;
+                  : hasTacnEbooks
+                    ? activeCourse.links.filter(
+                        (l) =>
+                          !l.url.includes('1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94') &&
+                          !l.url.includes('1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1')
+                      )
+                    : activeCourse.links;
 
             return (
               <div className="space-y-6">
@@ -1381,6 +1389,44 @@ export function StudyView({
                   </div>
                 )}
 
+                {hasTacnEbooks && (
+                  <div>
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
+                      <h3 className="text-xs uppercase tracking-widest text-cyan-400 font-semibold">
+                        Giáo trình &amp; EBook Tiếng Anh Chuyên Ngành (2)
+                      </h3>
+                      <p className="text-[11px] text-slate-400">
+                        Bản tĩnh: bấm <strong className="text-cyan-300">Tải PDF</strong> rồi chọn{' '}
+                        <strong className="text-emerald-300">Mở từ máy / Nạp PDF từ máy</strong> 1 lần để tự lưu &amp; dùng đủ Viết, Tô vùng, Văn bản, Sửa trang.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                      <FramedBookCard
+                        compact
+                        imageSrc="/api/drive-thumb/tacn-english-in-pharmacy"
+                        fallbackImageSrc="https://drive.google.com/thumbnail?id=1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94&sz=w480"
+                        caption="English in Pharmacy – Luisa Benigni"
+                        metaLabel="Đọc ngay · 2.5 MB"
+                        onOpenReader={() => setActiveReaderBookId('tacn-english-in-pharmacy')}
+                        href="/api/drive-download/tacn-english-in-pharmacy"
+                        fallbackHref="https://drive.google.com/uc?export=download&id=1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94"
+                        downloadName="English_in_Pharmacy_Luisa_Benigni.pdf"
+                      />
+                      <FramedBookCard
+                        compact
+                        imageSrc="/api/drive-thumb/tacn-pharmacy-writing"
+                        fallbackImageSrc="https://drive.google.com/thumbnail?id=1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1&sz=w480"
+                        caption="English for Pharmacy Writing &amp; Oral Communication"
+                        metaLabel="Đọc ngay · 11.5 MB"
+                        onOpenReader={() => setActiveReaderBookId('tacn-pharmacy-writing')}
+                        href="/api/drive-download/tacn-pharmacy-writing"
+                        fallbackHref="https://drive.google.com/uc?export=download&id=1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1"
+                        downloadName="English_for_Pharmacy_Writing_Oral_Communication.pdf"
+                      />
+                    </div>
+                  </div>
+                )}
+
                 {hasSideBookCover && (
                   <Suspense fallback={<div className="h-28 rounded-xl bg-[#0B1120] border border-slate-800" />}>
                     <DriveSlidesShelf
@@ -1392,17 +1438,17 @@ export function StudyView({
                 )}
 
                 <div>
-                  <div>
+                  {regularLinks.length > 0 && (
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                        <h3 className="text-xs uppercase tracking-widest text-cyan-400 font-semibold">
-                          {hasSideBookCover
-                            ? `Đề cương & Lịch giảng (${regularLinks.length})`
-                            : `Truy cập nhanh tài liệu & thư mục (${regularLinks.length})`}
-                        </h3>
-                      </div>
+                          <h3 className="text-xs uppercase tracking-widest text-cyan-400 font-semibold">
+                            {hasSideBookCover
+                              ? `Đề cương & Lịch giảng (${regularLinks.length})`
+                              : `Truy cập nhanh tài liệu & thư mục (${regularLinks.length})`}
+                          </h3>
+                        </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                         {regularLinks.map((link) => {
                       const { Icon, tag } = getLinkMeta(link.kind, link.url);
                       const isPreviewable = getPreviewInfo(link.url, folderMode) !== null;
@@ -1497,7 +1543,7 @@ export function StudyView({
                         })}
                       </div>
                     </div>
-                  </div>
+                  )}
 
                   {/* Small Inline Preview Window Below File Links */}
             {activePreviewLink && activePreviewInfo ? (
@@ -1879,6 +1925,34 @@ export function StudyView({
                 folderUrl: matchedSlide.folderUrl,
                 sizeLabel: matchedSlide.sizeLabel,
               }
+            : activeReaderBookId === 'tacn-english-in-pharmacy'
+              ? {
+                  bookId: 'tacn-english-in-pharmacy',
+                  title: 'English in Pharmacy – Luisa Benigni',
+                  pdfUrl: '/api/drive-pdf/tacn-english-in-pharmacy',
+                  downloadUrl: '/api/drive-download/tacn-english-in-pharmacy',
+                  directDownloadUrl:
+                    'https://drive.google.com/uc?export=download&id=1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94',
+                  drivePreviewUrl:
+                    'https://drive.google.com/file/d/1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94/preview',
+                  folderUrl:
+                    'https://drive.google.com/open?id=1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94',
+                  sizeLabel: '2.51 MB',
+                }
+            : activeReaderBookId === 'tacn-pharmacy-writing'
+              ? {
+                  bookId: 'tacn-pharmacy-writing',
+                  title: 'English for Pharmacy Writing & Oral Communication',
+                  pdfUrl: '/api/drive-pdf/tacn-pharmacy-writing',
+                  downloadUrl: '/api/drive-download/tacn-pharmacy-writing',
+                  directDownloadUrl:
+                    'https://drive.google.com/uc?export=download&id=1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1',
+                  drivePreviewUrl:
+                    'https://drive.google.com/file/d/1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1/preview',
+                  folderUrl:
+                    'https://drive.google.com/open?id=1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1',
+                  sizeLabel: '11.46 MB',
+                }
             : activeReaderBookId === 'gpsl-tn-2022'
               ? {
                   bookId: 'gpsl-tn-2022',

@@ -387,7 +387,13 @@ export default function App() {
             <HandbookView initialTab={selectedHandbookTab} />
           )}
 
-          {activeSection === 'library' && <LibraryView />}
+          {activeSection === 'library' && (
+            <LibraryView
+              user={currentUser}
+              autoDriveBackup={Boolean(memberProfile?.autoDriveBackup)}
+              onOpenMemberModal={() => setIsMemberModalOpen(true)}
+            />
+          )}
 
           {activeSection === 'forum' && (
             <ForumView

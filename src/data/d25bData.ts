@@ -59,7 +59,8 @@ export interface CourseItem {
     | 'ptkn-pdf-builder'
     | 'tthcm-rubric'
     | 'kst-exam-notice'
-    | 'gpsl-book-reader';
+    | 'gpsl-book-reader'
+    | 'tacn-ebook-reader';
   largePreview?: boolean;
   links: ResourceLink[];
 }
@@ -536,9 +537,10 @@ export const COURSES: CourseItem[] = [
     summary:
       'Giáo trình nền tảng tiếng Anh Dược học: đọc hiểu thuật ngữ dược, tài liệu y khoa và kỹ năng viết – trình bày chuyên ngành.',
     highlights: [
-      'EBook: English in Pharmacy – Luisa Benigni ([Biophavn] English in Pharmacy - YDS.pdf)',
-      'EBook: English for Pharmacy Writing and Oral Communication (PDF)',
+      'EBook đọc trực tiếp: English in Pharmacy – Luisa Benigni (PDF kèm bộ công cụ Viết & Ghi chú)',
+      'EBook đọc trực tiếp: English for Pharmacy Writing and Oral Communication (PDF)',
     ],
+    specialTool: 'tacn-ebook-reader',
     links: [
       {
         label: 'EBook English in Pharmacy – Luisa Benigni (PDF)',
@@ -1554,9 +1556,10 @@ export const COURSES: CourseItem[] = [
     summary:
       'Tiếp nối bộ giáo trình Tiếng Anh chuyên ngành Dược học: thuật ngữ dược lâm sàng, đọc hiểu tài liệu chuyên môn, viết và giao tiếp học thuật.',
     highlights: [
-      'EBook: English in Pharmacy – Luisa Benigni ([Biophavn] English in Pharmacy - YDS.pdf)',
-      'EBook: English for Pharmacy Writing and Oral Communication (PDF)',
+      'EBook đọc trực tiếp: English in Pharmacy – Luisa Benigni (PDF kèm bộ công cụ Viết & Ghi chú)',
+      'EBook đọc trực tiếp: English for Pharmacy Writing and Oral Communication (PDF)',
     ],
+    specialTool: 'tacn-ebook-reader',
     links: [
       {
         label: 'EBook English in Pharmacy – Luisa Benigni (PDF)',
