@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { BookOpen } from 'lucide-react';
+import { resolveAssetUrl } from '../utils/previewUtils';
 
 interface EditorialImageProps {
   src: string;
@@ -8,6 +9,7 @@ interface EditorialImageProps {
   figureNumber?: string;
   className?: string;
   imgClassName?: string;
+  priority?: boolean;
 }
 
 export function EditorialImage({
@@ -17,20 +19,38 @@ export function EditorialImage({
   figureNumber,
   className = '',
   imgClassName = 'w-full h-full object-cover',
+  priority,
 }: EditorialImageProps) {
   const [hasError, setHasError] = useState(false);
+  const [fallbackTried, setFallbackTried] = useState(false);
+  const isLocalUploaded = src.includes('assets/aistudio/');
+  const isHighPriority = priority ?? isLocalUploaded;
+  const resolvedSrc = resolveAssetUrl(src);
+  const activeSrc =
+    fallbackTried && resolvedSrc.startsWith('./')
+      ? resolvedSrc.slice(1)
+      : fallbackTried && resolvedSrc.startsWith('/')
+        ? `.${resolvedSrc}`
+        : resolvedSrc;
 
   return (
     <figure className={`flex flex-col ${className}`}>
       <div className="relative overflow-hidden rounded-xl bg-[#0E1525] border border-slate-800 flex-1 min-h-[220px]">
         {!hasError ? (
           <img
-            src={src}
+            src={activeSrc}
             alt={alt}
-            loading="lazy"
-            decoding="async"
+            loading={isHighPriority ? 'eager' : 'lazy'}
+            decoding={isHighPriority ? 'sync' : 'async'}
+            fetchPriority={isHighPriority ? 'high' : 'auto'}
             referrerPolicy="no-referrer"
-            onError={() => setHasError(true)}
+            onError={() => {
+              if (!fallbackTried && isLocalUploaded) {
+                setFallbackTried(true);
+              } else {
+                setHasError(true);
+              }
+            }}
             className={imgClassName}
           />
         ) : (

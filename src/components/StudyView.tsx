@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -34,6 +34,122 @@ import { HoverPreviewCard } from './HoverMiniPreview';
 import type { User } from 'firebase/auth';
 import { FramedBookCard } from './DriveBookReader';
 import { GPSL_SLIDE_GROUPS, GPSL_SLIDES_FLAT } from '../data/gpslSlidesData';
+
+export interface ActiveReaderConfig {
+  bookId: string;
+  title: string;
+  pdfUrl: string;
+  downloadUrl: string;
+  directDownloadUrl?: string;
+  drivePreviewUrl?: string;
+  folderUrl?: string;
+  sizeLabel?: string;
+}
+
+export function extractDriveFileId(url: string): string | null {
+  if (!url) return null;
+  if (url.includes('/folders/') || url.includes('folderview') || url.includes('folder/')) {
+    return null;
+  }
+  const fileDMatch = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (fileDMatch) return fileDMatch[1];
+  const idMatch = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (idMatch) return idMatch[1];
+  return null;
+}
+
+export function isPdfResource(link: ResourceLink): boolean {
+  if (!link || !link.url) return false;
+  const urlLower = link.url.toLowerCase();
+  const labelLower = link.label.toLowerCase();
+
+  if (/\.(docx|pptx|xlsx|csv)\b/i.test(urlLower) || /\.(docx|pptx|xlsx|csv)\b/i.test(labelLower)) {
+    return false;
+  }
+  if (
+    link.kind === 'sheets' ||
+    link.kind === 'docs' ||
+    link.kind === 'forms' ||
+    link.kind === 'teams' ||
+    link.kind === 'video'
+  ) {
+    return false;
+  }
+  if (
+    urlLower.includes('/folders/') ||
+    urlLower.includes('folderview') ||
+    labelLower.includes('(folder)') ||
+    labelLower.includes('thư mục')
+  ) {
+    return false;
+  }
+  if (
+    urlLower.includes('youtube.com') ||
+    urlLower.includes('youtu.be') ||
+    urlLower.includes('forms.') ||
+    urlLower.includes('sharepoint.com')
+  ) {
+    return false;
+  }
+
+  if (link.kind === 'pdf') return true;
+  if (/\.pdf\b/i.test(urlLower) || /\.pdf\b/i.test(labelLower) || /\(pdf\)/i.test(labelLower)) {
+    return true;
+  }
+
+  const driveId = extractDriveFileId(link.url);
+  if (driveId && link.kind === 'drive') {
+    return true;
+  }
+  return false;
+}
+
+const PDF_ORIENTATIONS_KEY = 'd25b_pdf_orientations_v1';
+
+function guessInitialOrientation(link: ResourceLink): 'portrait' | 'landscape' {
+  const combined = `${link.label} ${link.url}`.toLowerCase();
+  if (
+    /slide|bài giảng|chuong|chương|bai\s|bài\s|c3p1_tn_ktct|eukaryote|prokaryote|hô hấp|quang hợp|vận chuyển|phân bào|bài mở đầu|ntdl bài 1|ppt/i.test(
+      combined
+    )
+  ) {
+    return 'landscape';
+  }
+  return 'portrait';
+}
+
+export function getPdfReaderConfig(link: ResourceLink, courseName?: string): ActiveReaderConfig {
+  const cleanTitle = link.label
+    .replace(/\s*\((?:PDF|\.pdf)\)/gi, '')
+    .replace(/\.pdf$/gi, '')
+    .trim();
+
+  const driveId = extractDriveFileId(link.url);
+  if (driveId) {
+    return {
+      bookId: `drive-${driveId}`,
+      title: cleanTitle || (courseName ? `${courseName} – Tài liệu` : 'Tài liệu PDF'),
+      pdfUrl: `/api/drive-pdf/${driveId}`,
+      downloadUrl: `/api/drive-download/${driveId}`,
+      directDownloadUrl: `https://drive.google.com/uc?export=download&id=${driveId}`,
+      drivePreviewUrl: `https://drive.google.com/file/d/${driveId}/preview`,
+      folderUrl: link.url,
+      sizeLabel: 'PDF Drive',
+    };
+  }
+
+  const resolved = resolveAssetUrl(link.url);
+  const safeId = link.url.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return {
+    bookId: `pdf-${safeId}`,
+    title: cleanTitle || (courseName ? `${courseName} – Tài liệu` : 'Tài liệu PDF'),
+    pdfUrl: resolved,
+    downloadUrl: resolved,
+    directDownloadUrl: resolved,
+    folderUrl: resolved,
+    sizeLabel: 'Bản PDF',
+  };
+}
 
 function getPtknToolUrl(defaultMon: 'THHPT1' | 'THHPT2' | 'THKN' = 'THHPT2') {
   const base = import.meta.env.BASE_URL || '/';
@@ -218,8 +334,21 @@ const HPT2_R_SCALE_ROWS: {
   { range: 'R < 0,990', adjustment: '- 3 đ', tone: 'severe' },
 ];
 
-function Hpt2DeductionRubricSection() {
+function Hpt2DeductionRubricSection({
+  onOpenReader,
+}: {
+  onOpenReader?: (cfg: ActiveReaderConfig) => void;
+} = {}) {
   const pdfHref = resolveAssetUrl(HPT2_RUBRIC_PDF);
+  const rubricConfig: ActiveReaderConfig = {
+    bookId: 'hpt2-rubric-pdf',
+    title: 'Bảng quy định điểm trừ báo cáo TT HPT2',
+    pdfUrl: pdfHref,
+    downloadUrl: pdfHref,
+    directDownloadUrl: pdfHref,
+    folderUrl: pdfHref,
+    sizeLabel: 'PDF Quy chuẩn',
+  };
 
   return (
     <div className="space-y-5">
@@ -234,16 +363,28 @@ function Hpt2DeductionRubricSection() {
               Bảng quy định điểm trừ cụ thể báo cáo TT HPT2
             </h3>
           </div>
-          <a
-            href={pdfHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-medium text-cyan-300 hover:text-white bg-[#0E1525] border border-cyan-500/35 hover:border-cyan-400 rounded-lg transition-colors"
-          >
-            <FileText className="w-3.5 h-3.5" />
-            <span>Mở bản PDF gốc</span>
-            <ExternalLink className="w-3 h-3" />
-          </a>
+          <div className="flex items-center gap-2">
+            {onOpenReader && (
+              <button
+                type="button"
+                onClick={() => onOpenReader(rubricConfig)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Đọc trực tiếp</span>
+              </button>
+            )}
+            <a
+              href={pdfHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-medium text-cyan-300 hover:text-white bg-[#0E1525] border border-cyan-500/35 hover:border-cyan-400 rounded-lg transition-colors"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Mở bản PDF gốc</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -435,10 +576,34 @@ const TTHCM_RUBRIC_ROWS: {
   },
 ];
 
-function TthcmStageRubricSection() {
+function TthcmStageRubricSection({
+  onOpenReader,
+}: {
+  onOpenReader?: (cfg: ActiveReaderConfig) => void;
+} = {}) {
   const [showArchivedRubric, setShowArchivedRubric] = useState(false);
   const feedbackPdfHref = resolveAssetUrl(TTHCM_FEEDBACK_PDF);
   const pdfHref = resolveAssetUrl(TTHCM_RUBRIC_PDF);
+
+  const feedbackConfig: ActiveReaderConfig = {
+    bookId: 'tthcm-feedback-pdf',
+    title: 'Công văn phản hồi hình thức thi GK TTHCM (21/12/2026)',
+    pdfUrl: feedbackPdfHref,
+    downloadUrl: feedbackPdfHref,
+    directDownloadUrl: feedbackPdfHref,
+    folderUrl: feedbackPdfHref,
+    sizeLabel: 'PDF Công văn',
+  };
+
+  const archivedRubricConfig: ActiveReaderConfig = {
+    bookId: 'tthcm-archived-rubric-pdf',
+    title: 'Phiếu chấm điểm Sân khấu hóa TTHCM (Lưu trữ)',
+    pdfUrl: pdfHref,
+    downloadUrl: pdfHref,
+    directDownloadUrl: pdfHref,
+    folderUrl: pdfHref,
+    sizeLabel: 'PDF Phiếu điểm',
+  };
 
   return (
     <div className="space-y-4">
@@ -497,16 +662,28 @@ function TthcmStageRubricSection() {
           <p className="text-[11px] font-mono text-slate-400">
             Ký tên: Trưởng khoa Khoa học Cơ bản — <span className="text-slate-200">Đặng Văn Hoài</span> (21/12/2026)
           </p>
-          <a
-            href={feedbackPdfHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors whitespace-nowrap"
-          >
-            <FileText className="w-4 h-4" />
-            <span>Mở công văn phản hồi (PDF)</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </a>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenReader && (
+              <button
+                type="button"
+                onClick={() => onOpenReader(feedbackConfig)}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-md"
+              >
+                <BookOpen className="w-4 h-4" />
+                <span>Đọc trực tiếp (Interactive Reader)</span>
+              </button>
+            )}
+            <a
+              href={feedbackPdfHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <FileText className="w-4 h-4" />
+              <span>Mở công văn phản hồi (PDF)</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
         </div>
       </div>
 
@@ -562,16 +739,28 @@ function TthcmStageRubricSection() {
                 </p>
               </div>
 
-              <a
-                href={pdfHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-medium text-cyan-300 hover:text-white bg-[#0E1525] border border-cyan-500/35 hover:border-cyan-400 rounded-lg transition-colors shrink-0"
-              >
-                <FileText className="w-3.5 h-3.5" />
-                <span>Mở bản PDF gốc</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
+              <div className="flex items-center gap-2 shrink-0">
+                {onOpenReader && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenReader(archivedRubricConfig)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>Đọc trực tiếp</span>
+                  </button>
+                )}
+                <a
+                  href={pdfHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono font-medium text-cyan-300 hover:text-white bg-[#0E1525] border border-cyan-500/35 hover:border-cyan-400 rounded-lg transition-colors"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Mở bản PDF gốc</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
             </div>
 
       {/* Compact Info & Genres Strip */}
@@ -920,7 +1109,106 @@ export function StudyView({
   const [folderMode, setFolderMode] = useState<'list' | 'grid'>('list');
   const [isLargePreview, setIsLargePreview] = useState(false);
   const [isPdfToolOpen, setIsPdfToolOpen] = useState(false);
-  const [activeReaderBookId, setActiveReaderBookId] = useState<string | null>(null);
+  const [activeReader, setActiveReader] = useState<ActiveReaderConfig | null>(null);
+  const [detectedOrientations, setDetectedOrientations] = useState<
+    Record<string, 'portrait' | 'landscape'>
+  >(() => {
+    try {
+      const saved = sessionStorage.getItem(PDF_ORIENTATIONS_KEY);
+      return saved ? (JSON.parse(saved) as Record<string, 'portrait' | 'landscape'>) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const handleOrientationDetected = useCallback(
+    (url: string, orientation: 'portrait' | 'landscape') => {
+      setDetectedOrientations((prev) => {
+        if (prev[url] === orientation) return prev;
+        const next = { ...prev, [url]: orientation };
+        try {
+          sessionStorage.setItem(PDF_ORIENTATIONS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const openReaderByIdOrConfig = useCallback((idOrConfig: string | ActiveReaderConfig) => {
+    if (typeof idOrConfig !== 'string') {
+      setActiveReader(idOrConfig);
+      return;
+    }
+    const matchedSlide = GPSL_SLIDES_FLAT.find((s) => s.id === idOrConfig);
+    if (matchedSlide) {
+      setActiveReader({
+        bookId: matchedSlide.id,
+        title: matchedSlide.title,
+        pdfUrl: `/api/drive-pdf/${matchedSlide.id}`,
+        downloadUrl: `/api/drive-download/${matchedSlide.id}`,
+        directDownloadUrl: `https://drive.google.com/uc?export=download&id=${matchedSlide.fileId}`,
+        drivePreviewUrl: `https://drive.google.com/file/d/${matchedSlide.fileId}/preview`,
+        folderUrl: matchedSlide.folderUrl,
+        sizeLabel: matchedSlide.sizeLabel,
+      });
+      return;
+    }
+    if (idOrConfig === 'tacn-english-in-pharmacy') {
+      setActiveReader({
+        bookId: 'tacn-english-in-pharmacy',
+        title: 'English in Pharmacy – Luisa Benigni',
+        pdfUrl: '/api/drive-pdf/tacn-english-in-pharmacy',
+        downloadUrl: '/api/drive-download/tacn-english-in-pharmacy',
+        directDownloadUrl: 'https://drive.google.com/uc?export=download&id=1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94',
+        drivePreviewUrl: 'https://drive.google.com/file/d/1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94/preview',
+        folderUrl: 'https://drive.google.com/open?id=1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94',
+        sizeLabel: '2.51 MB',
+      });
+      return;
+    }
+    if (idOrConfig === 'tacn-pharmacy-writing') {
+      setActiveReader({
+        bookId: 'tacn-pharmacy-writing',
+        title: 'English for Pharmacy Writing & Oral Communication',
+        pdfUrl: '/api/drive-pdf/tacn-pharmacy-writing',
+        downloadUrl: '/api/drive-download/tacn-pharmacy-writing',
+        directDownloadUrl: 'https://drive.google.com/uc?export=download&id=1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1',
+        drivePreviewUrl: 'https://drive.google.com/file/d/1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1/preview',
+        folderUrl: 'https://drive.google.com/open?id=1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1',
+        sizeLabel: '11.46 MB',
+      });
+      return;
+    }
+    if (idOrConfig === 'gpsl-tn-2022') {
+      setActiveReader({
+        bookId: 'gpsl-tn-2022',
+        title: 'Trắc nghiệm Sinh lý 2022',
+        pdfUrl: '/api/drive-pdf/gpsl-tn-2022',
+        downloadUrl: '/api/drive-download/gpsl-tn-2022',
+        directDownloadUrl: 'https://drive.google.com/uc?export=download&id=1lKwH-JIAICnArvoGioqMbmJgjDeQLW0a',
+        drivePreviewUrl: 'https://drive.google.com/file/d/1lKwH-JIAICnArvoGioqMbmJgjDeQLW0a/preview',
+        folderUrl: 'https://drive.google.com/drive/folders/1H0gqT6eAnson5XaW05rLRryIH7w1gwDY?usp=drive_link',
+        sizeLabel: '79.3 MB',
+      });
+      return;
+    }
+    if (idOrConfig === 'gpsl-1000-tn') {
+      setActiveReader({
+        bookId: 'gpsl-1000-tn',
+        title: '1000 câu trắc nghiệm Sinh lý học',
+        pdfUrl: '/api/drive-pdf/gpsl-1000-tn',
+        downloadUrl: '/api/drive-download/gpsl-1000-tn',
+        directDownloadUrl: 'https://drive.google.com/uc?export=download&id=1U1LH8TYJ176lX8fUOAeH3L1OXGWrY3ZN',
+        drivePreviewUrl: 'https://drive.google.com/file/d/1U1LH8TYJ176lX8fUOAeH3L1OXGWrY3ZN/preview',
+        folderUrl: 'https://drive.google.com/drive/folders/1SXbe6jMs_OL2HjFVw11VyES-EZdQpO-X?usp=drive_link',
+        sizeLabel: '7.4 MB',
+      });
+      return;
+    }
+  }, []);
 
   useEffect(() => {
     if (initialCourseId) {
@@ -972,7 +1260,12 @@ export function StudyView({
   const firstPreviewableUrl = useMemo(() => {
     if (!activeCourse) return null;
     if (activeCourse.specialTool === 'tacn-ebook-reader') return null;
-    return activeCourse.links.find((l) => getPreviewInfo(l.url, 'list') !== null)?.url ?? null;
+    const hideShelfPdfs = activeCourse.specialTool !== 'gpsl-book-reader';
+    return (
+      activeCourse.links.find(
+        (l) => !(hideShelfPdfs && isPdfResource(l)) && getPreviewInfo(l.url, 'list') !== null
+      )?.url ?? null
+    );
   }, [activeCourse]);
 
   useEffect(() => {
@@ -1264,7 +1557,19 @@ export function StudyView({
 
           {activeCourse.specialTool === 'kst-exam-notice' && (
             <Suspense fallback={<div className="h-24 rounded-xl bg-[#0B1120] border border-slate-800" />}>
-              <KstExamNoticeSection />
+              <KstExamNoticeSection
+                onOpenPdf={(url, title) =>
+                  openReaderByIdOrConfig({
+                    bookId: 'kst-midterm-pdf',
+                    title,
+                    pdfUrl: resolveAssetUrl(url),
+                    downloadUrl: resolveAssetUrl(url),
+                    directDownloadUrl: resolveAssetUrl(url),
+                    folderUrl: resolveAssetUrl(url),
+                    sizeLabel: 'PDF Danh sách',
+                  })
+                }
+              />
             </Suspense>
           )}
 
@@ -1332,6 +1637,7 @@ export function StudyView({
                 : [];
             const hasSideBookCover = activeCourse.specialTool === 'gpsl-book-reader';
             const hasTacnEbooks = activeCourse.specialTool === 'tacn-ebook-reader';
+            const coursePdfLinks = activeCourse.links.filter(isPdfResource);
             const regularLinks =
               reportSubmissionLinks.length > 0
                 ? activeCourse.links.filter((l) => !reportSubmissionLinks.includes(l))
@@ -1343,7 +1649,9 @@ export function StudyView({
                           !l.url.includes('1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94') &&
                           !l.url.includes('1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1')
                       )
-                    : activeCourse.links;
+                    : coursePdfLinks.length > 0
+                      ? activeCourse.links.filter((l) => !coursePdfLinks.includes(l))
+                      : activeCourse.links;
 
             return (
               <div className="space-y-6">
@@ -1361,6 +1669,8 @@ export function StudyView({
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
                       <FramedBookCard
                         compact
+                        priority
+                        orientation="portrait"
                         imageSrc="/assets/aistudio/image_778d5b66.png"
                         fallbackImageSrc="https://drive.google.com/thumbnail?id=14DihKUmVQW_LQJj0EZJcADucMsD43iJj&sz=w480"
                         caption="Sách Sinh lý học Y khoa"
@@ -1371,19 +1681,23 @@ export function StudyView({
                       />
                       <FramedBookCard
                         compact
+                        priority
+                        orientation="portrait"
                         imageSrc="/assets/aistudio/image_9c5b1192.png"
                         fallbackImageSrc="https://drive.google.com/thumbnail?id=1U1LH8TYJ176lX8fUOAeH3L1OXGWrY3ZN&sz=w480"
                         caption="1000 câu trắc nghiệm Sinh lý học"
                         metaLabel="Đọc ngay · 7.4 MB"
-                        onOpenReader={() => setActiveReaderBookId('gpsl-1000-tn')}
+                        onOpenReader={() => openReaderByIdOrConfig('gpsl-1000-tn')}
                       />
                       <FramedBookCard
                         compact
+                        priority
+                        orientation="portrait"
                         imageSrc="/assets/aistudio/image_a5077234.png"
                         fallbackImageSrc="https://drive.google.com/thumbnail?id=1lKwH-JIAICnArvoGioqMbmJgjDeQLW0a&sz=w480"
                         caption="Trắc nghiệm Sinh lý 2022"
                         metaLabel="Đọc ngay · 79.3 MB"
-                        onOpenReader={() => setActiveReaderBookId('gpsl-tn-2022')}
+                        onOpenReader={() => openReaderByIdOrConfig('gpsl-tn-2022')}
                       />
                     </div>
                   </div>
@@ -1403,22 +1717,26 @@ export function StudyView({
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
                       <FramedBookCard
                         compact
+                        priority
+                        orientation="portrait"
                         imageSrc="/api/drive-thumb/tacn-english-in-pharmacy"
                         fallbackImageSrc="https://drive.google.com/thumbnail?id=1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94&sz=w480"
                         caption="English in Pharmacy – Luisa Benigni"
                         metaLabel="Đọc ngay · 2.5 MB"
-                        onOpenReader={() => setActiveReaderBookId('tacn-english-in-pharmacy')}
+                        onOpenReader={() => openReaderByIdOrConfig('tacn-english-in-pharmacy')}
                         href="/api/drive-download/tacn-english-in-pharmacy"
                         fallbackHref="https://drive.google.com/uc?export=download&id=1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94"
                         downloadName="English_in_Pharmacy_Luisa_Benigni.pdf"
                       />
                       <FramedBookCard
                         compact
+                        priority
+                        orientation="portrait"
                         imageSrc="/api/drive-thumb/tacn-pharmacy-writing"
                         fallbackImageSrc="https://drive.google.com/thumbnail?id=1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1&sz=w480"
                         caption="English for Pharmacy Writing &amp; Oral Communication"
                         metaLabel="Đọc ngay · 11.5 MB"
-                        onOpenReader={() => setActiveReaderBookId('tacn-pharmacy-writing')}
+                        onOpenReader={() => openReaderByIdOrConfig('tacn-pharmacy-writing')}
                         href="/api/drive-download/tacn-pharmacy-writing"
                         fallbackHref="https://drive.google.com/uc?export=download&id=1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1"
                         downloadName="English_for_Pharmacy_Writing_Oral_Communication.pdf"
@@ -1427,12 +1745,98 @@ export function StudyView({
                   </div>
                 )}
 
+                {/* Universal Course EBook & Slide Direct-Reading Shelf */}
+                {coursePdfLinks.length > 0 && !hasSideBookCover && !hasTacnEbooks && (() => {
+                  const portraitPdfs = coursePdfLinks.filter(
+                    (link) => (detectedOrientations[link.url] ?? guessInitialOrientation(link)) === 'portrait'
+                  );
+                  const landscapePdfs = coursePdfLinks.filter(
+                    (link) => (detectedOrientations[link.url] ?? guessInitialOrientation(link)) === 'landscape'
+                  );
+
+                  const renderPdfCard = (
+                    link: ResourceLink,
+                    orientation: 'portrait' | 'landscape'
+                  ) => {
+                    const cfg = getPdfReaderConfig(link, activeCourse.name);
+                    const driveId = extractDriveFileId(link.url);
+                    const isSlide =
+                      orientation === 'landscape' ||
+                      /slide|bài giảng|chuong|chương|bai|bài/i.test(link.label);
+                    const thumbUrl = driveId
+                      ? `/api/drive-thumb/${driveId}`
+                      : link.url.endsWith('.png') || link.url.endsWith('.jpg')
+                        ? resolveAssetUrl(link.url)
+                        : '';
+                    const fallbackThumb = driveId
+                      ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(driveId)}&sz=w480`
+                      : undefined;
+
+                    return (
+                      <FramedBookCard
+                        key={link.url + link.label}
+                        compact
+                        priority
+                        orientation={orientation}
+                        onOrientationDetected={(detected) =>
+                          handleOrientationDetected(link.url, detected)
+                        }
+                        imageSrc={thumbUrl}
+                        fallbackImageSrc={fallbackThumb}
+                        caption={cfg.title}
+                        metaLabel={`Đọc ngay · ${isSlide ? 'Slide' : 'EBook'}`}
+                        onOpenReader={() => openReaderByIdOrConfig(cfg)}
+                        href={cfg.downloadUrl}
+                        fallbackHref={cfg.directDownloadUrl}
+                        downloadName={`${cfg.title.replace(/[^a-zA-Z0-9_\u00C0-\u024F\u1EA0-\u1EF9]/g, '_')}.pdf`}
+                      />
+                    );
+                  };
+
+                  return (
+                    <div className="space-y-5">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h3 className="text-xs uppercase tracking-widest text-cyan-400 font-semibold">
+                          Giáo trình &amp; Slide bài giảng đọc trực tiếp ({coursePdfLinks.length})
+                        </h3>
+                        <p className="text-[11px] text-slate-400">
+                          Bấm <strong className="text-cyan-300">Đọc ngay</strong> để mở trực tiếp trong trình đọc tương tác (kèm Viết, Tô vùng, Văn bản, Ghi chú &amp; Xuất PDF).
+                        </p>
+                      </div>
+
+                      {portraitPdfs.length > 0 && (
+                        <div className="space-y-2">
+                          {landscapePdfs.length > 0 && (
+                            <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                              Tài liệu &amp; EBook khổ dọc ({portraitPdfs.length})
+                            </p>
+                          )}
+                          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                            {portraitPdfs.map((link) => renderPdfCard(link, 'portrait'))}
+                          </div>
+                        </div>
+                      )}
+
+                      {landscapePdfs.length > 0 && (
+                        <div className="space-y-2">
+                          <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                            Slide &amp; Tài liệu khổ ngang ({landscapePdfs.length})
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+                            {landscapePdfs.map((link) => renderPdfCard(link, 'landscape'))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {hasSideBookCover && (
                   <Suspense fallback={<div className="h-28 rounded-xl bg-[#0B1120] border border-slate-800" />}>
                     <DriveSlidesShelf
                       groups={GPSL_SLIDE_GROUPS}
                       heading="Slide bài giảng theo chuyên đề"
-                      onOpenSlide={(slide) => setActiveReaderBookId(slide.id)}
+                      onOpenSlide={(slide) => openReaderByIdOrConfig(slide.id)}
                     />
                   </Suspense>
                 )}
@@ -1453,17 +1857,15 @@ export function StudyView({
                       const { Icon, tag } = getLinkMeta(link.kind, link.url);
                       const isPreviewable = getPreviewInfo(link.url, folderMode) !== null;
                       const isPreviewing = activePreviewLink?.url === link.url;
+                      const isPdf = isPdfResource(link);
 
                       if (!isPreviewable) {
                         return (
-                          <a
+                          <div
                             key={link.url + link.label}
-                            href={resolveAssetUrl(link.url)}
-                            target="_blank"
-                            rel="noopener noreferrer"
                             className="group flex items-center justify-between gap-3 px-4 py-3 bg-[#0B1120] hover:bg-[#131C31] border border-slate-800 hover:border-cyan-400/60 rounded-lg transition-colors"
                           >
-                            <span className="flex items-center gap-3 min-w-0">
+                            <span className="flex items-center gap-3 min-w-0 flex-1">
                               <span className="p-2 rounded-md bg-cyan-400/10 text-cyan-400 shrink-0">
                                 <Icon className="w-4 h-4" />
                               </span>
@@ -1476,8 +1878,29 @@ export function StudyView({
                                 </span>
                               </span>
                             </span>
-                            <ExternalLink className="w-4 h-4 text-slate-500 group-hover:text-cyan-400 shrink-0" />
-                          </a>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {isPdf && (
+                                <button
+                                  type="button"
+                                  onClick={() => openReaderByIdOrConfig(getPdfReaderConfig(link, activeCourse?.name))}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded transition-colors cursor-pointer"
+                                  title="Đọc tài liệu này trực tiếp"
+                                >
+                                  <BookOpen className="w-3.5 h-3.5" />
+                                  <span>Đọc</span>
+                                </button>
+                              )}
+                              <a
+                                href={resolveAssetUrl(link.url)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Mở trong tab mới"
+                                className="text-slate-500 hover:text-cyan-400 p-1"
+                              >
+                                <ExternalLink className="w-4 h-4" />
+                              </a>
+                            </div>
+                          </div>
                         );
                       }
 
@@ -1527,16 +1950,32 @@ export function StudyView({
                               </span>
                             </button>
 
-                            <a
-                              href={resolveAssetUrl(link.url)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title="Mở trong tab mới"
-                              aria-label={`Mở ${link.label} trong tab mới`}
-                              className="p-2 text-slate-400 hover:text-cyan-300 hover:bg-slate-800/70 rounded-md transition-colors shrink-0"
-                            >
-                              <ExternalLink className="w-4 h-4" />
-                            </a>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isPdf && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openReaderByIdOrConfig(getPdfReaderConfig(link, activeCourse?.name));
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded transition-colors cursor-pointer"
+                                  title="Đọc tài liệu này trực tiếp"
+                                >
+                                  <BookOpen className="w-3.5 h-3.5" />
+                                  <span>Đọc</span>
+                                </button>
+                              )}
+                              <a
+                                href={resolveAssetUrl(link.url)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Mở trong tab mới"
+                                aria-label={`Mở ${link.label} trong tab mới`}
+                                className="p-2 text-slate-400 hover:text-cyan-300 hover:bg-slate-800/70 rounded-md transition-colors shrink-0"
+                              >
+                                <ExternalLink className="w-4 h-4" />
+                              </a>
+                            </div>
                           </div>
                         </HoverPreviewCard>
                       );
@@ -1810,8 +2249,12 @@ export function StudyView({
 
           {/* Special Interactive Course Utilities */}
           {activeCourse.specialTool === 'hpt1-filename' && <Hpt1FilenameBuilder />}
-          {activeCourse.specialTool === 'ptkn-pdf-builder' && <Hpt2DeductionRubricSection />}
-          {activeCourse.specialTool === 'tthcm-rubric' && <TthcmStageRubricSection />}
+          {activeCourse.specialTool === 'ptkn-pdf-builder' && (
+            <Hpt2DeductionRubricSection onOpenReader={openReaderByIdOrConfig} />
+          )}
+          {activeCourse.specialTool === 'tthcm-rubric' && (
+            <TthcmStageRubricSection onOpenReader={openReaderByIdOrConfig} />
+          )}
           {activeCourse.specialTool === 'ptn2-checklist' && <Ptn2PrepChecklist />}
           {activeCourse.specialTool === 'chemdraw-notice' && (
             <div className="border border-cyan-500/30 bg-[#0B1120] rounded-xl p-4 text-sm text-slate-300">
@@ -1910,104 +2353,32 @@ export function StudyView({
         </Suspense>
       )}
 
-      {activeReaderBookId !== null &&
-        (() => {
-          const matchedSlide = GPSL_SLIDES_FLAT.find((s) => s.id === activeReaderBookId);
-
-          const readerConfig = matchedSlide
-            ? {
-                bookId: matchedSlide.id,
-                title: matchedSlide.title,
-                pdfUrl: `/api/drive-pdf/${matchedSlide.id}`,
-                downloadUrl: `/api/drive-download/${matchedSlide.id}`,
-                directDownloadUrl: `https://drive.google.com/uc?export=download&id=${matchedSlide.fileId}`,
-                drivePreviewUrl: `https://drive.google.com/file/d/${matchedSlide.fileId}/preview`,
-                folderUrl: matchedSlide.folderUrl,
-                sizeLabel: matchedSlide.sizeLabel,
-              }
-            : activeReaderBookId === 'tacn-english-in-pharmacy'
-              ? {
-                  bookId: 'tacn-english-in-pharmacy',
-                  title: 'English in Pharmacy – Luisa Benigni',
-                  pdfUrl: '/api/drive-pdf/tacn-english-in-pharmacy',
-                  downloadUrl: '/api/drive-download/tacn-english-in-pharmacy',
-                  directDownloadUrl:
-                    'https://drive.google.com/uc?export=download&id=1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94',
-                  drivePreviewUrl:
-                    'https://drive.google.com/file/d/1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94/preview',
-                  folderUrl:
-                    'https://drive.google.com/open?id=1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94',
-                  sizeLabel: '2.51 MB',
-                }
-            : activeReaderBookId === 'tacn-pharmacy-writing'
-              ? {
-                  bookId: 'tacn-pharmacy-writing',
-                  title: 'English for Pharmacy Writing & Oral Communication',
-                  pdfUrl: '/api/drive-pdf/tacn-pharmacy-writing',
-                  downloadUrl: '/api/drive-download/tacn-pharmacy-writing',
-                  directDownloadUrl:
-                    'https://drive.google.com/uc?export=download&id=1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1',
-                  drivePreviewUrl:
-                    'https://drive.google.com/file/d/1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1/preview',
-                  folderUrl:
-                    'https://drive.google.com/open?id=1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1',
-                  sizeLabel: '11.46 MB',
-                }
-            : activeReaderBookId === 'gpsl-tn-2022'
-              ? {
-                  bookId: 'gpsl-tn-2022',
-                  title: 'Trắc nghiệm Sinh lý 2022',
-                  pdfUrl: '/api/drive-pdf/gpsl-tn-2022',
-                  downloadUrl: '/api/drive-download/gpsl-tn-2022',
-                  directDownloadUrl:
-                    'https://drive.google.com/uc?export=download&id=1lKwH-JIAICnArvoGioqMbmJgjDeQLW0a',
-                  drivePreviewUrl:
-                    'https://drive.google.com/file/d/1lKwH-JIAICnArvoGioqMbmJgjDeQLW0a/preview',
-                  folderUrl:
-                    'https://drive.google.com/drive/folders/1H0gqT6eAnson5XaW05rLRryIH7w1gwDY?usp=drive_link',
-                  sizeLabel: '79.3 MB',
-                }
-              : {
-                  bookId: 'gpsl-1000-tn',
-                  title: '1000 câu trắc nghiệm Sinh lý học',
-                  pdfUrl: '/api/drive-pdf/gpsl-1000-tn',
-                  downloadUrl: '/api/drive-download/gpsl-1000-tn',
-                  directDownloadUrl:
-                    'https://drive.google.com/uc?export=download&id=1U1LH8TYJ176lX8fUOAeH3L1OXGWrY3ZN',
-                  drivePreviewUrl:
-                    'https://drive.google.com/file/d/1U1LH8TYJ176lX8fUOAeH3L1OXGWrY3ZN/preview',
-                  folderUrl:
-                    'https://drive.google.com/drive/folders/1SXbe6jMs_OL2HjFVw11VyES-EZdQpO-X?usp=drive_link',
-                  sizeLabel: '7.4 MB',
-                };
-
-          return (
-            <Suspense
-              fallback={
-                <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#070B14]/95 text-slate-200 text-sm">
-                  Đang mở trình đọc PDF...
-                </div>
-              }
-            >
-              <InteractivePdfModal
-                key={readerConfig.bookId}
-                isOpen
-                onClose={() => setActiveReaderBookId(null)}
-                bookId={readerConfig.bookId}
-                title={readerConfig.title}
-                pdfUrl={readerConfig.pdfUrl}
-                downloadUrl={readerConfig.downloadUrl}
-                directDownloadUrl={readerConfig.directDownloadUrl}
-                drivePreviewUrl={readerConfig.drivePreviewUrl}
-                folderUrl={readerConfig.folderUrl}
-                sizeLabel={readerConfig.sizeLabel}
-                user={user}
-                autoDriveBackup={autoDriveBackup}
-                onOpenMemberModal={onOpenMemberModal}
-              />
-            </Suspense>
-          );
-        })()}
+      {activeReader !== null && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#070B14]/95 text-slate-200 text-sm">
+              Đang mở trình đọc tương tác...
+            </div>
+          }
+        >
+          <InteractivePdfModal
+            key={activeReader.bookId}
+            isOpen
+            onClose={() => setActiveReader(null)}
+            bookId={activeReader.bookId}
+            title={activeReader.title}
+            pdfUrl={activeReader.pdfUrl}
+            downloadUrl={activeReader.downloadUrl}
+            directDownloadUrl={activeReader.directDownloadUrl}
+            drivePreviewUrl={activeReader.drivePreviewUrl}
+            folderUrl={activeReader.folderUrl}
+            sizeLabel={activeReader.sizeLabel}
+            user={user}
+            autoDriveBackup={autoDriveBackup}
+            onOpenMemberModal={onOpenMemberModal}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

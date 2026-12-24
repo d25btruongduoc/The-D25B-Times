@@ -7,6 +7,16 @@ import { HomeView } from './components/HomeView';
 import { CONTACTS, HandbookTab, isValidScheduleClassCode, NavSection } from './data/d25bData';
 import { usePriorityStage } from './hooks/usePriorityStage';
 import type { MemberProfile, PreferredScheduleClass } from './services/memberService';
+import { resolveAssetUrl } from './utils/previewUtils';
+
+const PRIORITY_UPLOADED_IMAGES = [
+  '/assets/aistudio/image-default_bce97e21.png',
+  '/assets/aistudio/1798041450474_4767536621047429142_g1579349219823496405_574aacda588c9cb68ba4818169f88da7_7180b811.jpg',
+  '/assets/aistudio/1798041450508_4767536621047429142_g1579349219823496405_9a90128a97e38c8ba225bda354e112ea_de536af9.jpg',
+  '/assets/aistudio/image_778d5b66.png',
+  '/assets/aistudio/image_9c5b1192.png',
+  '/assets/aistudio/image_a5077234.png',
+];
 
 const SnowfallOverlay = lazy(() =>
   import('./components/ChristmasDecor').then((m) => ({ default: m.SnowfallOverlay }))
@@ -129,6 +139,19 @@ export default function App() {
     };
     setFavicon('icon', '/favicon.ico', 'image/x-icon');
     setFavicon('shortcut icon', '/favicon.ico', 'image/x-icon');
+
+    const preloaded: HTMLImageElement[] = [];
+    PRIORITY_UPLOADED_IMAGES.forEach((rawPath) => {
+      const img = new Image();
+      img.decoding = 'async';
+      (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'high';
+      img.src = resolveAssetUrl(rawPath);
+      preloaded.push(img);
+    });
+
+    return () => {
+      preloaded.length = 0;
+    };
   }, []);
 
   useEffect(() => {

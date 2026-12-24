@@ -123,7 +123,7 @@ export interface InteractivePdfModalProps {
   downloadUrl: string;
   directDownloadUrl?: string;
   drivePreviewUrl?: string;
-  folderUrl: string;
+  folderUrl?: string;
   sizeLabel?: string;
   user: User | null;
   autoDriveBackup?: boolean;
@@ -2687,15 +2687,17 @@ export function InteractivePdfModal({
                   <Download className="w-3.5 h-3.5" />
                   Tải PDF
                 </a>
-                <a
-                  href={folderUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-700 text-slate-200 hover:text-cyan-300 text-xs font-medium"
-                >
-                  <span>Mở thư mục Drive</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+                {folderUrl && (
+                  <a
+                    href={folderUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-700 text-slate-200 hover:text-cyan-300 text-xs font-medium"
+                  >
+                    <span>Mở thư mục Drive</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
               </div>
             </div>
           )}

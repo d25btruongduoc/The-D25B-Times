@@ -285,6 +285,113 @@ const DRIVE_DOWNLOAD_CATALOG: Record<string, DriveCatalogEntry> = {
     inlineAllowed: true,
     useDirectFileId: true,
   },
+  // Kinh tế chính trị Mác – Lênin
+  'ktct-giao-trinh': {
+    folderId: '1MTrhAthnxyDEY-zMM8hf8V6y7Xk2Uo8T',
+    fallbackFileId: '1MTrhAthnxyDEY-zMM8hf8V6y7Xk2Uo8T',
+    asciiFilename: 'Giao_trinh_Kinh_te_chinh_tri_2021.pdf',
+    utf8Filename: 'Giáo trình Kinh tế chính trị 2021.pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
+  'ktct-chuong-1': {
+    folderId: '1oninlRV24A0yl6-6JHjNWxHFxy3st2dC',
+    fallbackFileId: '1oninlRV24A0yl6-6JHjNWxHFxy3st2dC',
+    asciiFilename: 'KTCT_Bai_giang_Chuong_1.pdf',
+    utf8Filename: 'KTCT Bài giảng Chương 1.pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
+  'ktct-chuong-2': {
+    folderId: '19K31mDWwBT_o5QXCnVhrezo746wO8-7b',
+    fallbackFileId: '19K31mDWwBT_o5QXCnVhrezo746wO8-7b',
+    asciiFilename: 'KTCT_Bai_giang_Chuong_2.pdf',
+    utf8Filename: 'KTCT Bài giảng Chương 2.pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
+  'ktct-chuong-3': {
+    folderId: '1a-aFs9z5eOp6Z223gDfajqdmLUKfFqY-',
+    fallbackFileId: '1a-aFs9z5eOp6Z223gDfajqdmLUKfFqY-',
+    asciiFilename: 'KTCT_Bai_giang_Chuong_3.pdf',
+    utf8Filename: 'KTCT Bài giảng Chương 3.pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
+  'ktct-trac-nghiem-c3': {
+    folderId: '1yPyPlgQRGEB98sMY8VAkgPJ6pod4X9wZ',
+    fallbackFileId: '1yPyPlgQRGEB98sMY8VAkgPJ6pod4X9wZ',
+    asciiFilename: 'KTCT_Trac_nghiem_Chuong_3.pdf',
+    utf8Filename: 'KTCT Trắc nghiệm Chương 3.pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
+  // Sinh học tế bào
+  'shtb-eukaryote': {
+    folderId: '1_tdr87CBT-tUqn74RaEXP1tjzP2G85Xi',
+    fallbackFileId: '1_tdr87CBT-tUqn74RaEXP1tjzP2G85Xi',
+    asciiFilename: 'SHTB_Te_bao_Eukaryote_2025.pdf',
+    utf8Filename: 'SHTB Tế bào Eukaryote 2025.pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
+  'shtb-ho-hap-quang-hop': {
+    folderId: '1RDFH-t97Tdou3hGjM_oJ_Vou8zQ7zo50',
+    fallbackFileId: '1RDFH-t97Tdou3hGjM_oJ_Vou8zQ7zo50',
+    asciiFilename: 'SHTB_Ho_hap_Quang_hop_2025.pdf',
+    utf8Filename: 'SHTB Hô hấp – Quang hợp 2025.pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
+  'shtb-prokaryote': {
+    folderId: '1Z9ndWspM_VaXb55zxRYSZcBtnnFXgEt9',
+    fallbackFileId: '1Z9ndWspM_VaXb55zxRYSZcBtnnFXgEt9',
+    asciiFilename: 'SHTB_Te_bao_Prokaryote_2025.pdf',
+    utf8Filename: 'SHTB Tế bào Prokaryote 2025.pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
+  'shtb-van-chuyen-phan-bao': {
+    folderId: '1cHOYqVxYcqbzESJQfnV1aUhC-6z4Kkq1',
+    fallbackFileId: '1cHOYqVxYcqbzESJQfnV1aUhC-6z4Kkq1',
+    asciiFilename: 'SHTB_Van_chuyen_Phan_bao_2026.pdf',
+    utf8Filename: 'SHTB Vận chuyển & Phân bào 2026.pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
+  'shtb-de-cuong': {
+    folderId: '1Tg2XDMDGneJ0xYDipy4Pf5yCS4XLIrqy',
+    fallbackFileId: '1Tg2XDMDGneJ0xYDipy4Pf5yCS4XLIrqy',
+    asciiFilename: 'SHTB_De_cuong_chi_tiet_Ly_thuyet.pdf',
+    utf8Filename: 'SHTB Đề cương chi tiết Lý thuyết.pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
+  // Thư viện & Chuyên ngành khác
+  'lib-medical-statistics': {
+    folderId: '1UjaLaQTFun210uORnhxAUf41lRcixFUF',
+    fallbackFileId: '1UjaLaQTFun210uORnhxAUf41lRcixFUF',
+    asciiFilename: 'Medical_Statistics_Made_Easy_4th_Ed.pdf',
+    utf8Filename: 'Medical Statistics Made Easy (4th Ed).pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
+  'ttdk2-giao-trinh': {
+    folderId: '18fbwHzjShsr1iBPB3zTyAQLqNoU53PQb',
+    fallbackFileId: '18fbwHzjShsr1iBPB3zTyAQLqNoU53PQb',
+    asciiFilename: 'Giao_trinh_TTDK2_Bao_che.pdf',
+    utf8Filename: 'Giáo trình TTDK2 – Bào chế.pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
+  'shpt-bai-mo-dau': {
+    folderId: '1VGwkSZyr0COVsf8ULvIKEAJWIIbGa1e5',
+    fallbackFileId: '1VGwkSZyr0COVsf8ULvIKEAJWIIbGa1e5',
+    asciiFilename: 'SHPT_Bai_mo_dau.pdf',
+    utf8Filename: 'SHPT Bài mở đầu.pdf',
+    inlineAllowed: true,
+    useDirectFileId: true,
+  },
   ...SLIDE_CATALOG_ENTRIES,
 };
 
@@ -704,12 +811,28 @@ async function startServer() {
     }
   }
 
+  function resolveCatalogEntry(key: string): DriveCatalogEntry | undefined {
+    if (Object.prototype.hasOwnProperty.call(DRIVE_DOWNLOAD_CATALOG, key)) {
+      return DRIVE_DOWNLOAD_CATALOG[key];
+    }
+    const cleanId = key.startsWith('drive-') ? key.slice(6) : key;
+    if (DRIVE_ID_RE.test(cleanId)) {
+      return {
+        folderId: cleanId,
+        fallbackFileId: cleanId,
+        asciiFilename: `Tai_lieu_${cleanId}.pdf`,
+        utf8Filename: `Tài liệu (${cleanId}).pdf`,
+        inlineAllowed: true,
+        useDirectFileId: true,
+      };
+    }
+    return undefined;
+  }
+
   // Allowlisted direct download proxy for large Google Drive PDFs (bypasses virus-scan confirm screen)
   app.get('/api/drive-download/:key', async (req: Request, res: Response) => {
     const key = typeof req.params.key === 'string' ? req.params.key : '';
-    const entry = Object.prototype.hasOwnProperty.call(DRIVE_DOWNLOAD_CATALOG, key)
-      ? DRIVE_DOWNLOAD_CATALOG[key]
-      : undefined;
+    const entry = resolveCatalogEntry(key);
     if (!entry) {
       res.status(404).json({ error: 'Không tìm thấy tệp tải xuống.' });
       return;
@@ -720,9 +843,7 @@ async function startServer() {
   // Allowlisted inline PDF streaming route for the built-in interactive reader
   app.get('/api/drive-pdf/:key', async (req: Request, res: Response) => {
     const key = typeof req.params.key === 'string' ? req.params.key : '';
-    const entry = Object.prototype.hasOwnProperty.call(DRIVE_DOWNLOAD_CATALOG, key)
-      ? DRIVE_DOWNLOAD_CATALOG[key]
-      : undefined;
+    const entry = resolveCatalogEntry(key);
     if (!entry || !entry.inlineAllowed) {
       res.status(404).json({ error: 'Không tìm thấy tệp đọc trực tiếp.' });
       return;
@@ -733,9 +854,7 @@ async function startServer() {
   // Allowlisted page-1 thumbnail proxy for slide PDF cards
   app.get('/api/drive-thumb/:key', async (req: Request, res: Response) => {
     const key = typeof req.params.key === 'string' ? req.params.key : '';
-    const entry = Object.prototype.hasOwnProperty.call(DRIVE_DOWNLOAD_CATALOG, key)
-      ? DRIVE_DOWNLOAD_CATALOG[key]
-      : undefined;
+    const entry = resolveCatalogEntry(key);
     if (!entry || !entry.inlineAllowed) {
       res.status(404).json({ error: 'Không tìm thấy ảnh bìa.' });
       return;

@@ -129,7 +129,11 @@ export function KstStudentLookupCard() {
   );
 }
 
-export function KstExamNoticeSection() {
+export function KstExamNoticeSection({
+  onOpenPdf,
+}: {
+  onOpenPdf?: (pdfUrl: string, title: string) => void;
+} = {}) {
   return (
     <div className="space-y-5">
       {/* Search-only Lookup Bar (Placed first for instant access) */}
@@ -211,6 +215,16 @@ export function KstExamNoticeSection() {
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          {onOpenPdf && (
+            <button
+              type="button"
+              onClick={() => onOpenPdf(KST_MIDTERM_PDF, 'Danh sách thi giữa kỳ Ký sinh trùng HK2')}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors whitespace-nowrap cursor-pointer shadow-md"
+            >
+              <FileText className="w-4 h-4" />
+              <span>Đọc trực tiếp (Interactive Reader)</span>
+            </button>
+          )}
           <a
             href={KST_MIDTERM_PDF}
             target="_blank"

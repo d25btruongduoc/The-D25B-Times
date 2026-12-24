@@ -18,9 +18,11 @@ export interface DriveSlidesShelfProps {
 function SlideThumbCard({
   slide,
   onOpen,
+  priority = false,
 }: {
   slide: SlidePdfItem;
   onOpen: (slide: SlidePdfItem) => void;
+  priority?: boolean;
 }) {
   const [thumbStage, setThumbStage] = useState<'proxy' | 'drive' | 'failed'>('proxy');
   const thumbSrc =
@@ -39,9 +41,11 @@ function SlideThumbCard({
           <img
             src={thumbSrc}
             alt={slide.title}
-            loading="lazy"
+            loading={priority ? 'eager' : 'lazy'}
+            decoding={priority ? 'sync' : 'async'}
+            fetchPriority={priority ? 'high' : 'auto'}
             onError={() => setThumbStage((prev) => (prev === 'proxy' ? 'drive' : 'failed'))}
-            className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
+            className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.03]"
           />
         ) : (
           <div className="w-full h-full bg-slate-100 flex flex-col items-center justify-center gap-1 text-slate-400">
@@ -166,73 +170,85 @@ export function DriveSlidesShelf({
 
       {/* Topic sections */}
       <div className="space-y-3">
-        {visibleGroups.map((group) => {
-          const isCollapsed = collapsedTopics.has(group.number);
+        {(() => {
+          let renderedSlideCount = 0;
+          return visibleGroups.map((group) => {
+            const isCollapsed = collapsedTopics.has(group.number);
 
-          return (
-            <div
-              key={group.number}
-              className="rounded-xl border border-slate-800/90 bg-[#0B1120]/80 overflow-hidden"
-            >
-              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-[#0E1525]/90">
-                <button
-                  type="button"
-                  onClick={() => toggleTopic(group.number)}
-                  className="flex-1 flex items-center gap-2 text-left min-w-0 cursor-pointer"
-                >
-                  {isCollapsed ? (
-                    <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                  ) : (
-                    <ChevronUp className="w-4 h-4 text-cyan-400 shrink-0" />
-                  )}
-                  <span className="text-sm font-semibold text-slate-100 truncate">
-                    {group.title}
-                  </span>
-                  <span className="text-[11px] font-mono text-slate-400 shrink-0">
-                    ({group.slides.length} slide)
-                  </span>
-                </button>
+            return (
+              <div
+                key={group.number}
+                className="rounded-xl border border-slate-800/90 bg-[#0B1120]/80 overflow-hidden"
+              >
+                <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-[#0E1525]/90">
+                  <button
+                    type="button"
+                    onClick={() => toggleTopic(group.number)}
+                    className="flex-1 flex items-center gap-2 text-left min-w-0 cursor-pointer"
+                  >
+                    {isCollapsed ? (
+                      <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                    ) : (
+                      <ChevronUp className="w-4 h-4 text-cyan-400 shrink-0" />
+                    )}
+                    <span className="text-sm font-semibold text-slate-100 truncate">
+                      {group.title}
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                      ({group.slides.length} slide)
+                    </span>
+                  </button>
 
-                <a
-                  href={group.folderUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={`Mở thư mục Drive ${group.title}`}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono text-slate-400 hover:text-cyan-300 hover:bg-slate-800/60 transition-colors shrink-0"
-                >
-                  <FolderOpen className="w-3 h-3" />
-                  <span className="hidden sm:inline">Thư mục</span>
-                  <ExternalLink className="w-2.5 h-2.5" />
-                </a>
-              </div>
-
-              {!isCollapsed && (
-                <div className="p-3">
-                  {group.slides.length === 0 ? (
-                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-lg border border-dashed border-slate-800 text-xs text-slate-500">
-                      <span>Chưa có file slide trong thư mục Google Drive này.</span>
-                      <a
-                        href={group.folderUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 font-medium"
-                      >
-                        <span>Kiểm tra Drive</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-                      {group.slides.map((slide) => (
-                        <SlideThumbCard key={slide.id} slide={slide} onOpen={onOpenSlide} />
-                      ))}
-                    </div>
-                  )}
+                  <a
+                    href={group.folderUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Mở thư mục Drive ${group.title}`}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono text-slate-400 hover:text-cyan-300 hover:bg-slate-800/60 transition-colors shrink-0"
+                  >
+                    <FolderOpen className="w-3 h-3" />
+                    <span className="hidden sm:inline">Thư mục</span>
+                    <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
                 </div>
-              )}
-            </div>
-          );
-        })}
+
+                {!isCollapsed && (
+                  <div className="p-3">
+                    {group.slides.length === 0 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-lg border border-dashed border-slate-800 text-xs text-slate-500">
+                        <span>Chưa có file slide trong thư mục Google Drive này.</span>
+                        <a
+                          href={group.folderUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 font-medium"
+                        >
+                          <span>Kiểm tra Drive</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                        {group.slides.map((slide) => {
+                          const isPriority = renderedSlideCount < 8;
+                          renderedSlideCount += 1;
+                          return (
+                            <SlideThumbCard
+                              key={slide.id}
+                              slide={slide}
+                              onOpen={onOpenSlide}
+                              priority={isPriority}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          });
+        })()}
       </div>
     </div>
   );

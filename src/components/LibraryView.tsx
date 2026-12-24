@@ -23,6 +23,7 @@ import {
   EXTERNAL_STUDY_TOOLS,
   LIBRARY_RESOURCES,
 } from '../data/d25bData';
+import { resolveAssetUrl } from '../utils/previewUtils';
 import { HoverPreviewCard } from './HoverMiniPreview';
 import { LinearRegressionTool } from './LinearRegressionTool';
 import { getPtknToolUrl, PdfReportToolModal } from './PdfReportToolModal';
@@ -505,77 +506,82 @@ export function LibraryView({
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Slide 1 Card */}
-                      <div
-                        onClick={() =>
-                          setZoomedImage({
-                            src: '/assets/aistudio/1798041450474_4767536621047429142_g1579349219823496405_574aacda588c9cb68ba4818169f88da7_7180b811.jpg',
-                            title: 'MyLOFT Extension: Tiện ích mở rộng',
-                            subtitle:
-                              'Lưu các bài báo trực tiếp vào MyLOFT WebApp, phân loại theo bộ sưu tập và gắn thẻ nhanh.',
-                          })
-                        }
-                        className="group relative bg-[#070B14] border border-slate-800 hover:border-cyan-400/60 rounded-xl overflow-hidden cursor-pointer transition-all shadow-md hover:shadow-cyan-950/20"
-                      >
-                        <div className="aspect-[4/3] bg-slate-950 overflow-hidden relative">
-                          <img
-                            src="/assets/aistudio/1798041450474_4767536621047429142_g1579349219823496405_574aacda588c9cb68ba4818169f88da7_7180b811.jpg"
-                            alt="MyLOFT Extension: Tiện ích mở rộng - Lưu bài báo vào MyLOFT WebApp"
-                            className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
-                            loading="lazy"
-                          />
-                          <div className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/30 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#070B14]/90 text-cyan-300 border border-cyan-500/40 text-xs font-medium shadow-lg backdrop-blur-sm">
-                              <ZoomIn className="w-3.5 h-3.5" />
-                              <span>Phóng to slide 1</span>
-                            </span>
+                      {[
+                        {
+                          rawPath:
+                            '/assets/aistudio/1798041450474_4767536621047429142_g1579349219823496405_574aacda588c9cb68ba4818169f88da7_7180b811.jpg',
+                          title: 'MyLOFT Extension: Tiện ích mở rộng',
+                          subtitle:
+                            'Lưu các bài báo trực tiếp vào MyLOFT WebApp, phân loại theo bộ sưu tập và gắn thẻ nhanh.',
+                          alt: 'MyLOFT Extension: Tiện ích mở rộng - Lưu bài báo vào MyLOFT WebApp',
+                          zoomLabel: 'Phóng to slide 1',
+                          cardTitle: 'Slide 1: Lưu bài báo & Quản lý bộ sưu tập trên WebApp',
+                          cardDesc:
+                            'Lưu bài báo trực tiếp, chọn bộ sưu tập (Collection), gắn thẻ (Tags) và tra cứu nhanh qua MyLOFT Search.',
+                        },
+                        {
+                          rawPath:
+                            '/assets/aistudio/1798041450508_4767536621047429142_g1579349219823496405_9a90128a97e38c8ba225bda354e112ea_de536af9.jpg',
+                          title: 'MyLOFT Extension: Tính năng độc đáo',
+                          subtitle:
+                            'Nhận diện tài nguyên điện tử (eResources) uy tín với logo MyLOFT hiển thị trực tiếp trên kết quả tìm kiếm Google.',
+                          alt: 'MyLOFT Extension: Tính năng độc đáo - Nhận diện tài nguyên điện tử trên Google',
+                          zoomLabel: 'Phóng to slide 2',
+                          cardTitle: 'Slide 2: Nhận diện nguồn tin cậy trên Google Search',
+                          cardDesc:
+                            'Hiển thị biểu tượng MyLOFT bên cạnh các bài báo thuộc cơ sở dữ liệu có bản quyền hoặc Truy cập Mở (OA).',
+                        },
+                      ].map((slide) => {
+                        const resolvedSrc = resolveAssetUrl(slide.rawPath);
+                        const altSrc = resolvedSrc.startsWith('./')
+                          ? slide.rawPath
+                          : `.${slide.rawPath}`;
+                        return (
+                          <div
+                            key={slide.rawPath}
+                            onClick={() =>
+                              setZoomedImage({
+                                src: resolvedSrc,
+                                title: slide.title,
+                                subtitle: slide.subtitle,
+                              })
+                            }
+                            className="group relative bg-[#070B14] border border-slate-800 hover:border-cyan-400/60 rounded-xl overflow-hidden cursor-pointer transition-all shadow-md hover:shadow-cyan-950/20"
+                          >
+                            <div className="aspect-[4/3] bg-slate-950 overflow-hidden relative">
+                              <img
+                                src={resolvedSrc}
+                                alt={slide.alt}
+                                className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
+                                loading="eager"
+                                decoding="sync"
+                                fetchPriority="high"
+                                onError={(e) => {
+                                  const img = e.currentTarget;
+                                  if (!img.dataset.fallbackTried) {
+                                    img.dataset.fallbackTried = '1';
+                                    img.src = altSrc;
+                                  }
+                                }}
+                              />
+                              <div className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/30 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#070B14]/90 text-cyan-300 border border-cyan-500/40 text-xs font-medium shadow-lg backdrop-blur-sm">
+                                  <ZoomIn className="w-3.5 h-3.5" />
+                                  <span>{slide.zoomLabel}</span>
+                                </span>
+                              </div>
+                            </div>
+                            <div className="p-3.5 border-t border-slate-800 bg-[#0B1220]/70">
+                              <p className="text-xs font-semibold text-slate-100 group-hover:text-cyan-300 transition-colors">
+                                {slide.cardTitle}
+                              </p>
+                              <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">
+                                {slide.cardDesc}
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                        <div className="p-3.5 border-t border-slate-800 bg-[#0B1220]/70">
-                          <p className="text-xs font-semibold text-slate-100 group-hover:text-cyan-300 transition-colors">
-                            Slide 1: Lưu bài báo &amp; Quản lý bộ sưu tập trên WebApp
-                          </p>
-                          <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">
-                            Lưu bài báo trực tiếp, chọn bộ sưu tập (Collection), gắn thẻ (Tags) và tra cứu nhanh qua MyLOFT Search.
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Slide 2 Card */}
-                      <div
-                        onClick={() =>
-                          setZoomedImage({
-                            src: '/assets/aistudio/1798041450508_4767536621047429142_g1579349219823496405_9a90128a97e38c8ba225bda354e112ea_de536af9.jpg',
-                            title: 'MyLOFT Extension: Tính năng độc đáo',
-                            subtitle:
-                              'Nhận diện tài nguyên điện tử (eResources) uy tín với logo MyLOFT hiển thị trực tiếp trên kết quả tìm kiếm Google.',
-                          })
-                        }
-                        className="group relative bg-[#070B14] border border-slate-800 hover:border-cyan-400/60 rounded-xl overflow-hidden cursor-pointer transition-all shadow-md hover:shadow-cyan-950/20"
-                      >
-                        <div className="aspect-[4/3] bg-slate-950 overflow-hidden relative">
-                          <img
-                            src="/assets/aistudio/1798041450508_4767536621047429142_g1579349219823496405_9a90128a97e38c8ba225bda354e112ea_de536af9.jpg"
-                            alt="MyLOFT Extension: Tính năng độc đáo - Nhận diện tài nguyên điện tử trên Google"
-                            className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-[1.02]"
-                            loading="lazy"
-                          />
-                          <div className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/30 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100">
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#070B14]/90 text-cyan-300 border border-cyan-500/40 text-xs font-medium shadow-lg backdrop-blur-sm">
-                              <ZoomIn className="w-3.5 h-3.5" />
-                              <span>Phóng to slide 2</span>
-                            </span>
-                          </div>
-                        </div>
-                        <div className="p-3.5 border-t border-slate-800 bg-[#0B1220]/70">
-                          <p className="text-xs font-semibold text-slate-100 group-hover:text-cyan-300 transition-colors">
-                            Slide 2: Nhận diện nguồn tin cậy trên Google Search
-                          </p>
-                          <p className="text-[11px] text-slate-400 mt-1 line-clamp-2">
-                            Hiển thị biểu tượng MyLOFT bên cạnh các bài báo thuộc cơ sở dữ liệu có bản quyền hoặc Truy cập Mở (OA).
-                          </p>
-                        </div>
-                      </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -614,14 +620,17 @@ export function LibraryView({
 
                 <div className="mt-5 pt-4 border-t border-slate-800 flex flex-wrap items-center gap-3">
                   {(book.title.includes('English in Pharmacy') ||
-                    book.title.includes('English for Pharmacy Writing')) && (
+                    book.title.includes('English for Pharmacy Writing') ||
+                    book.title.includes('Medical Statistics')) && (
                     <button
                       type="button"
                       onClick={() =>
                         setActiveReaderBookId(
                           book.title.includes('Writing')
                             ? 'tacn-pharmacy-writing'
-                            : 'tacn-english-in-pharmacy'
+                            : book.title.includes('Medical Statistics')
+                              ? 'lib-medical-statistics'
+                              : 'tacn-english-in-pharmacy'
                         )
                       }
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs transition-colors cursor-pointer"
@@ -752,6 +761,21 @@ export function LibraryView({
               <img
                 src={zoomedImage.src}
                 alt={zoomedImage.title}
+                loading="eager"
+                decoding="sync"
+                fetchPriority="high"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (!img.dataset.fallbackTried) {
+                    img.dataset.fallbackTried = '1';
+                    const raw = zoomedImage.src;
+                    img.src = raw.startsWith('./')
+                      ? raw.slice(1)
+                      : raw.startsWith('/')
+                        ? `.${raw}`
+                        : raw;
+                  }
+                }}
                 className="max-h-[72vh] w-auto max-w-full object-contain rounded-lg shadow-lg"
               />
             </div>
@@ -792,19 +816,33 @@ export function LibraryView({
                     'https://drive.google.com/open?id=1KE1UYUcMssLzTJ7YEMKB0WfK85OHCV94',
                   sizeLabel: '2.51 MB',
                 }
-              : {
-                  bookId: 'tacn-pharmacy-writing',
-                  title: 'English for Pharmacy Writing & Oral Communication',
-                  pdfUrl: '/api/drive-pdf/tacn-pharmacy-writing',
-                  downloadUrl: '/api/drive-download/tacn-pharmacy-writing',
-                  directDownloadUrl:
-                    'https://drive.google.com/uc?export=download&id=1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1',
-                  drivePreviewUrl:
-                    'https://drive.google.com/file/d/1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1/preview',
-                  folderUrl:
-                    'https://drive.google.com/open?id=1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1',
-                  sizeLabel: '11.46 MB',
-                };
+              : activeReaderBookId === 'lib-medical-statistics'
+                ? {
+                    bookId: 'lib-medical-statistics',
+                    title: 'Medical Statistics Made Easy (4th Edition, 2020)',
+                    pdfUrl: '/api/drive-pdf/lib-medical-statistics',
+                    downloadUrl: '/api/drive-download/lib-medical-statistics',
+                    directDownloadUrl:
+                      'https://drive.google.com/uc?export=download&id=1UjaLaQTFun210uORnhxAUf41lRcixFUF',
+                    drivePreviewUrl:
+                      'https://drive.google.com/file/d/1UjaLaQTFun210uORnhxAUf41lRcixFUF/preview',
+                    folderUrl:
+                      'https://drive.google.com/open?id=1UjaLaQTFun210uORnhxAUf41lRcixFUF',
+                    sizeLabel: '10.5 MB',
+                  }
+                : {
+                    bookId: 'tacn-pharmacy-writing',
+                    title: 'English for Pharmacy Writing & Oral Communication',
+                    pdfUrl: '/api/drive-pdf/tacn-pharmacy-writing',
+                    downloadUrl: '/api/drive-download/tacn-pharmacy-writing',
+                    directDownloadUrl:
+                      'https://drive.google.com/uc?export=download&id=1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1',
+                    drivePreviewUrl:
+                      'https://drive.google.com/file/d/1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1/preview',
+                    folderUrl:
+                      'https://drive.google.com/open?id=1cURYOMgNaHoRNVFgReIC3SYo1XUabZg1',
+                    sizeLabel: '11.46 MB',
+                  };
 
           return (
             <Suspense

@@ -11,6 +11,9 @@ export interface FramedBookCardProps {
   metaLabel?: string;
   onOpenReader?: () => void;
   compact?: boolean;
+  orientation?: 'auto' | 'portrait' | 'landscape';
+  onOrientationDetected?: (orientation: 'portrait' | 'landscape') => void;
+  priority?: boolean;
 }
 
 function resolveAppAssetUrl(raw: string): string {
@@ -33,10 +36,16 @@ export function FramedBookCard({
   metaLabel,
   onOpenReader,
   compact = false,
+  orientation = 'auto',
+  onOrientationDetected,
+  priority = true,
 }: FramedBookCardProps) {
   const [showConfirm, setShowConfirm] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
   const [coverStage, setCoverStage] = useState<'primary' | 'fallback' | 'empty'>('primary');
+  const [detectedOrientation, setDetectedOrientation] = useState<'portrait' | 'landscape' | null>(null);
+  const [naturalRatio, setNaturalRatio] = useState<number | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const timerRef = useRef<number | null>(null);
   const activeCoverSrc =
     coverStage === 'primary'
@@ -44,6 +53,37 @@ export function FramedBookCard({
       : coverStage === 'fallback' && fallbackImageSrc
         ? fallbackImageSrc
         : '';
+
+  const reportImageDimensions = (img: HTMLImageElement) => {
+    const { naturalWidth, naturalHeight } = img;
+    if (!naturalWidth || !naturalHeight) return;
+    const ratio = naturalWidth / naturalHeight;
+    setNaturalRatio(ratio);
+    const nextOrientation: 'portrait' | 'landscape' =
+      naturalWidth > naturalHeight * 1.05 ? 'landscape' : 'portrait';
+    setDetectedOrientation((prev) => (prev === nextOrientation ? prev : nextOrientation));
+    onOrientationDetected?.(nextOrientation);
+  };
+
+  useEffect(() => {
+    setCoverStage('primary');
+    setDetectedOrientation(null);
+    setNaturalRatio(null);
+  }, [imageSrc]);
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      reportImageDimensions(img);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCoverSrc]);
+
+  const effectiveOrientation: 'portrait' | 'landscape' =
+    orientation === 'auto' ? (detectedOrientation ?? 'portrait') : orientation;
+
+  const isLandscape = effectiveOrientation === 'landscape';
+  const useContainInPortrait = !isLandscape && naturalRatio !== null && naturalRatio > 0.82;
 
   useEffect(() => {
     return () => {
@@ -147,17 +187,28 @@ export function FramedBookCard({
         className={`group flex flex-col ${widthClasses} rounded-xl border border-slate-700/80 hover:border-cyan-400/70 bg-gradient-to-b from-[#11192D] to-[#0B1120] p-2 shadow-[0_8px_24px_rgba(0,0,0,0.4)] hover:shadow-[0_14px_30px_rgba(34,211,238,0.16)] transition-all duration-200 hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer`}
       >
         <figure className="m-0 flex-1 flex flex-col items-center gap-2">
-          <div className="relative w-full aspect-[3/4] overflow-hidden rounded-lg border border-white/15 bg-white p-1 shadow-inner flex items-center justify-center">
+          <div
+            className={`relative w-full ${
+              isLandscape ? 'aspect-[4/3]' : 'aspect-[3/4]'
+            } overflow-hidden rounded-lg border border-white/15 bg-white p-1 shadow-inner flex items-center justify-center`}
+          >
             {coverStage !== 'empty' && activeCoverSrc ? (
               <img
+                ref={imgRef}
                 src={activeCoverSrc}
                 alt={caption}
+                loading={priority ? 'eager' : 'lazy'}
+                decoding={priority ? 'sync' : 'async'}
+                fetchPriority={priority ? 'high' : 'auto'}
+                onLoad={(e) => reportImageDimensions(e.currentTarget)}
                 onError={() =>
                   setCoverStage((prev) =>
                     prev === 'primary' && fallbackImageSrc ? 'fallback' : 'empty'
                   )
                 }
-                className="block w-full h-full rounded object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
+                className={`block w-full h-full rounded ${
+                  isLandscape || useContainInPortrait ? 'object-contain' : 'object-cover object-top'
+                } transition-transform duration-300 group-hover:scale-[1.03]`}
               />
             ) : (
               <div className="w-full h-full rounded bg-slate-100 flex flex-col items-center justify-center gap-1.5 text-slate-400 p-2 text-center">
