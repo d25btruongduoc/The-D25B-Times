@@ -302,6 +302,50 @@ export async function loadPdfArrayBufferWithDeviceCache(
   return { data: buffer, fromDeviceCache: false };
 }
 
+export async function saveLocalFilePdfToDeviceCache(
+  bookId: string,
+  pdfUrl: string,
+  file: File
+): Promise<ArrayBuffer> {
+  const buffer = await file.arrayBuffer();
+  if (!isLikelyPdfBuffer(buffer)) {
+    throw new Error('Tệp bạn chọn không đúng định dạng PDF hợp lệ.');
+  }
+
+  if (
+    typeof caches !== 'undefined' &&
+    buffer.byteLength > 100 &&
+    buffer.byteLength <= MAX_CACHEABLE_PDF_BYTES
+  ) {
+    try {
+      const cache = await caches.open(PDF_CACHE_NAME);
+      const currentIdx = readCacheIndex().filter((e) => e.url !== pdfUrl);
+      while (currentIdx.length >= MAX_CACHED_PDF_FILES) {
+        const oldest = currentIdx.shift();
+        if (oldest) {
+          await cache.delete(oldest.url).catch(() => undefined);
+        }
+      }
+      await cache.put(
+        pdfUrl,
+        new Response(buffer.slice(0), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/pdf',
+            'Content-Length': String(buffer.byteLength),
+          },
+        })
+      );
+      currentIdx.push({ bookId, url: pdfUrl, bytes: buffer.byteLength, cachedAt: Date.now() });
+      writeCacheIndex(currentIdx);
+    } catch {
+      // Cache API unavailable; buffer still opens directly in memory
+    }
+  }
+
+  return buffer;
+}
+
 export async function clearDevicePdfCache(): Promise<void> {
   try {
     if (typeof caches !== 'undefined') {

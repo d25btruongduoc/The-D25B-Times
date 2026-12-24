@@ -1341,15 +1341,22 @@ export function StudyView({
               <div className="space-y-6">
                 {hasSideBookCover && (
                   <div>
-                    <h3 className="text-xs uppercase tracking-widest text-cyan-400 font-semibold mb-2.5">
-                      Giáo trình &amp; Ngân hàng đề (3)
-                    </h3>
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2.5">
+                      <h3 className="text-xs uppercase tracking-widest text-cyan-400 font-semibold">
+                        Giáo trình &amp; Ngân hàng đề (3)
+                      </h3>
+                      <p className="text-[11px] text-slate-400">
+                        Bản tĩnh: bấm <strong className="text-cyan-300">Tải PDF</strong> rồi chọn{' '}
+                        <strong className="text-emerald-300">Mở từ máy / Nạp PDF từ máy</strong> 1 lần để tự lưu &amp; dùng đủ Viết, Tô vùng, Văn bản, Sửa trang.
+                      </p>
+                    </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
                       <FramedBookCard
                         compact
                         imageSrc="/assets/aistudio/image_778d5b66.png"
                         caption="Sách Sinh lý học Y khoa"
                         href="/api/drive-download/gpsl-sinh-ly"
+                        fallbackHref="https://drive.google.com/uc?export=download&id=14DihKUmVQW_LQJj0EZJcADucMsD43iJj"
                         downloadName="Sinh_ly_hoc_Y_khoa.pdf"
                         metaLabel="Tải PDF · 139 MB"
                       />
@@ -1864,6 +1871,8 @@ export function StudyView({
                 title: matchedSlide.title,
                 pdfUrl: `/api/drive-pdf/${matchedSlide.id}`,
                 downloadUrl: `/api/drive-download/${matchedSlide.id}`,
+                directDownloadUrl: `https://drive.google.com/uc?export=download&id=${matchedSlide.fileId}`,
+                drivePreviewUrl: `https://drive.google.com/file/d/${matchedSlide.fileId}/preview`,
                 folderUrl: matchedSlide.folderUrl,
                 sizeLabel: matchedSlide.sizeLabel,
               }
@@ -1873,6 +1882,10 @@ export function StudyView({
                   title: 'Trắc nghiệm Sinh lý 2022',
                   pdfUrl: '/api/drive-pdf/gpsl-tn-2022',
                   downloadUrl: '/api/drive-download/gpsl-tn-2022',
+                  directDownloadUrl:
+                    'https://drive.google.com/uc?export=download&id=1lKwH-JIAICnArvoGioqMbmJgjDeQLW0a',
+                  drivePreviewUrl:
+                    'https://drive.google.com/file/d/1lKwH-JIAICnArvoGioqMbmJgjDeQLW0a/preview',
                   folderUrl:
                     'https://drive.google.com/drive/folders/1H0gqT6eAnson5XaW05rLRryIH7w1gwDY?usp=drive_link',
                   sizeLabel: '79.3 MB',
@@ -1882,6 +1895,10 @@ export function StudyView({
                   title: '1000 câu trắc nghiệm Sinh lý học',
                   pdfUrl: '/api/drive-pdf/gpsl-1000-tn',
                   downloadUrl: '/api/drive-download/gpsl-1000-tn',
+                  directDownloadUrl:
+                    'https://drive.google.com/uc?export=download&id=1U1LH8TYJ176lX8fUOAeH3L1OXGWrY3ZN',
+                  drivePreviewUrl:
+                    'https://drive.google.com/file/d/1U1LH8TYJ176lX8fUOAeH3L1OXGWrY3ZN/preview',
                   folderUrl:
                     'https://drive.google.com/drive/folders/1SXbe6jMs_OL2HjFVw11VyES-EZdQpO-X?usp=drive_link',
                   sizeLabel: '7.4 MB',
@@ -1903,6 +1920,8 @@ export function StudyView({
                 title={readerConfig.title}
                 pdfUrl={readerConfig.pdfUrl}
                 downloadUrl={readerConfig.downloadUrl}
+                directDownloadUrl={readerConfig.directDownloadUrl}
+                drivePreviewUrl={readerConfig.drivePreviewUrl}
                 folderUrl={readerConfig.folderUrl}
                 sizeLabel={readerConfig.sizeLabel}
                 user={user}

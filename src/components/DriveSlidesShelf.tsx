@@ -22,7 +22,11 @@ function SlideThumbCard({
   slide: SlidePdfItem;
   onOpen: (slide: SlidePdfItem) => void;
 }) {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [thumbStage, setThumbStage] = useState<'proxy' | 'drive' | 'failed'>('proxy');
+  const thumbSrc =
+    thumbStage === 'proxy'
+      ? `/api/drive-thumb/${slide.id}`
+      : `https://drive.google.com/thumbnail?id=${encodeURIComponent(slide.fileId)}&sz=w480`;
 
   return (
     <button
@@ -31,12 +35,12 @@ function SlideThumbCard({
       className="group flex flex-col text-left rounded-xl border border-slate-800 hover:border-cyan-400/70 bg-gradient-to-b from-[#0E1525] to-[#0B1120] p-2 shadow-[0_6px_18px_rgba(0,0,0,0.32)] hover:shadow-[0_12px_28px_rgba(34,211,238,0.14)] transition-all duration-200 hover:-translate-y-0.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
     >
       <div className="relative w-full aspect-[4/3] overflow-hidden rounded-lg border border-white/10 bg-white flex items-center justify-center">
-        {!imgFailed ? (
+        {thumbStage !== 'failed' ? (
           <img
-            src={`/api/drive-thumb/${slide.id}`}
+            src={thumbSrc}
             alt={slide.title}
             loading="lazy"
-            onError={() => setImgFailed(true)}
+            onError={() => setThumbStage((prev) => (prev === 'proxy' ? 'drive' : 'failed'))}
             className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
           />
         ) : (

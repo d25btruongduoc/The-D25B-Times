@@ -5,6 +5,7 @@ export interface FramedBookCardProps {
   imageSrc: string;
   caption: string;
   href?: string;
+  fallbackHref?: string;
   downloadName?: string;
   metaLabel?: string;
   onOpenReader?: () => void;
@@ -15,6 +16,7 @@ export function FramedBookCard({
   imageSrc,
   caption,
   href,
+  fallbackHref,
   downloadName,
   metaLabel,
   onOpenReader,
@@ -61,13 +63,30 @@ export function FramedBookCard({
     setShowConfirm(true);
   };
 
-  const handleConfirmDownload = () => {
+  const handleConfirmDownload = async () => {
     if (!downloadName || !href) return;
     setIsStarting(true);
 
+    let targetHref = href;
+    if (fallbackHref && href.startsWith('/api/')) {
+      try {
+        const probe = await fetch(href, { method: 'HEAD', credentials: 'same-origin' });
+        if (!probe.ok) {
+          targetHref = fallbackHref;
+        }
+      } catch {
+        targetHref = fallbackHref;
+      }
+    }
+
     const anchor = document.createElement('a');
-    anchor.href = href;
-    anchor.download = downloadName;
+    anchor.href = targetHref;
+    if (targetHref === href) {
+      anchor.download = downloadName;
+    } else {
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+    }
     anchor.style.display = 'none';
     document.body.appendChild(anchor);
     anchor.click();

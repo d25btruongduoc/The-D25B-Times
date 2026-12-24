@@ -44,6 +44,7 @@ import {
   Type,
   Underline,
   Undo2,
+  Upload,
   UserPlus,
   X,
   ZoomIn,
@@ -60,6 +61,7 @@ import {
   evictCachedPdf,
   getDeviceStorageSummary,
   loadPdfArrayBufferWithDeviceCache,
+  saveLocalFilePdfToDeviceCache,
 } from '../services/pdfDeviceStorage';
 import {
   BlankPaperStyle,
@@ -119,6 +121,8 @@ export interface InteractivePdfModalProps {
   title: string;
   pdfUrl: string;
   downloadUrl: string;
+  directDownloadUrl?: string;
+  drivePreviewUrl?: string;
   folderUrl: string;
   sizeLabel?: string;
   user: User | null;
@@ -1032,6 +1036,8 @@ export function InteractivePdfModal({
   title,
   pdfUrl,
   downloadUrl,
+  directDownloadUrl,
+  drivePreviewUrl,
   folderUrl,
   sizeLabel,
   user,
@@ -1052,6 +1058,8 @@ export function InteractivePdfModal({
   const [loadedFromDeviceCache, setLoadedFromDeviceCache] = useState(false);
   const [docError, setDocError] = useState<string | null>(null);
   const [docErrorDetail, setDocErrorDetail] = useState<string | null>(null);
+  const [useDriveEmbed, setUseDriveEmbed] = useState(false);
+  const [backendUnavailable, setBackendUnavailable] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const [flowMode, setFlowMode] = useState<ReadingFlowMode>(() => {
@@ -1126,10 +1134,13 @@ export function InteractivePdfModal({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const pageElementsRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const sourceBufferRef = useRef<ArrayBuffer | null>(null);
+  const localFileInputRef = useRef<HTMLInputElement | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const lastDriveSyncRef = useRef<number>(0);
   const isVerifiedMember = Boolean(user && user.emailVerified);
+  const effectiveDownloadUrl =
+    backendUnavailable && directDownloadUrl ? directDownloadUrl : downloadUrl;
 
   const totalPages = pageSlots.length;
   const currentSlot = pageSlots[currentPage - 1];
@@ -1420,6 +1431,7 @@ export function InteractivePdfModal({
     setLoadedFromDeviceCache(false);
     setDocError(null);
     setDocErrorDetail(null);
+    setUseDriveEmbed(false);
     sourceBufferRef.current = null;
 
     const loadDocPipeline = async () => {
@@ -1485,15 +1497,28 @@ export function InteractivePdfModal({
       if (cancelled) return;
       setPdfDoc(doc);
       setPdfBasePages(doc.numPages);
+      setUseDriveEmbed(false);
       setIsLoadingDoc(false);
     };
 
     void loadDocPipeline().catch((err) => {
       if (cancelled) return;
       const detail = err instanceof Error ? err.message : String(err);
+      const isStatic404 =
+        /HTTP 404|HTTP 405|HTML thay vì tệp PDF/i.test(detail) &&
+        !/Không tìm thấy tệp đọc trực tiếp/i.test(detail);
+      if (isStatic404) {
+        setBackendUnavailable(true);
+      }
       console.error('[InteractivePdfModal] Load error:', err);
+      if (drivePreviewUrl) {
+        setUseDriveEmbed(true);
+        setDocErrorDetail(detail ? detail.slice(0, 180) : null);
+        setIsLoadingDoc(false);
+        return;
+      }
       setDocError(
-        'Không thể tải tệp PDF ngay lúc này. Bạn có thể thử tải lại, bấm Tải PDF hoặc mở thư mục gốc trên Google Drive.'
+        'Không thể tải tệp PDF ngay lúc này. Bạn có thể thử tải lại, nạp tệp PDF từ máy hoặc mở thư mục gốc trên Google Drive.'
       );
       setDocErrorDetail(detail ? detail.slice(0, 180) : null);
       setIsLoadingDoc(false);
@@ -1803,6 +1828,40 @@ export function InteractivePdfModal({
     setSavedPageSlots(fresh);
     setCurrentPage(1);
     setConfirmResetPages(false);
+  };
+
+  const handleImportLocalPdfFile = async (file: File | undefined | null) => {
+    if (!file) return;
+    setIsLoadingDoc(true);
+    setDocError(null);
+    setDocErrorDetail(null);
+    setUseDriveEmbed(false);
+    try {
+      const buffer = await saveLocalFilePdfToDeviceCache(bookId, pdfUrl, file);
+      const doc = await openPdfDocumentWithFallback(buffer);
+      sourceBufferRef.current = buffer;
+      setLoadedFromDeviceCache(true);
+      void getDeviceStorageSummary().then((summary) => {
+        setDeviceCacheBytes(summary.cachedPdfBytes);
+      });
+      try {
+        const p1 = await doc.getPage(1);
+        const vp = p1.getViewport({ scale: 1 });
+        if (vp.height > 0) {
+          setDefaultAspectRatio(vp.width / vp.height);
+        }
+      } catch {
+        // Keep default ratio
+      }
+      setPdfDoc(doc);
+      setPdfBasePages(doc.numPages);
+      setIsLoadingDoc(false);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      setDocError('Không thể đọc tệp PDF bạn vừa chọn.');
+      setDocErrorDetail(detail ? detail.slice(0, 180) : null);
+      setIsLoadingDoc(false);
+    }
   };
 
   const handleExportEditedPdf = async () => {
@@ -2182,9 +2241,33 @@ export function InteractivePdfModal({
             </span>
           </button>
 
+          <input
+            ref={localFileInputRef}
+            type="file"
+            accept="application/pdf,.pdf"
+            className="hidden"
+            onChange={(e) => {
+              const chosen = e.target.files?.[0];
+              e.target.value = '';
+              void handleImportLocalPdfFile(chosen);
+            }}
+          />
+
+          <button
+            type="button"
+            onClick={() => localFileInputRef.current?.click()}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#070B14] border border-slate-800 hover:border-emerald-400/50 text-xs font-medium text-slate-200 hover:text-emerald-300 transition-colors cursor-pointer"
+            title="Mở tệp PDF có sẵn trên máy và lưu vào bộ nhớ trình đọc"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Mở từ máy</span>
+          </button>
+
           <a
-            href={downloadUrl}
-            download
+            href={effectiveDownloadUrl}
+            target={backendUnavailable && directDownloadUrl ? '_blank' : undefined}
+            rel={backendUnavailable && directDownloadUrl ? 'noopener noreferrer' : undefined}
+            download={backendUnavailable && directDownloadUrl ? undefined : true}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#070B14] border border-slate-800 hover:border-cyan-400/50 text-xs font-medium text-slate-200 hover:text-cyan-300 transition-colors"
             title="Tải file PDF gốc về máy"
           >
@@ -2519,7 +2602,57 @@ export function InteractivePdfModal({
             </div>
           )}
 
-          {!isLoadingDoc && docError && (
+          {!isLoadingDoc && useDriveEmbed && drivePreviewUrl && (
+            <div className="w-full h-full flex flex-col gap-3 max-w-5xl">
+              <div className="shrink-0 rounded-xl border border-cyan-500/30 bg-[#0B1120] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="text-slate-300 leading-relaxed max-w-2xl">
+                  <span className="font-semibold text-cyan-300">Nạp PDF từ máy một lần: </span>
+                  <span>
+                    Để dùng đầy đủ bút Viết, Tô vùng, Văn bản, Sửa trang và Xuất PDF trên bản tĩnh, bạn bấm{' '}
+                    <strong className="text-cyan-200">Tải PDF</strong> rồi chọn tệp vừa tải qua nút{' '}
+                    <strong className="text-emerald-300">Nạp PDF từ máy</strong>; hệ thống tự lưu vào bộ nhớ trình duyệt để những lần sau mở lại trực tiếp ngay lập tức.
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <a
+                    href={effectiveDownloadUrl}
+                    target={backendUnavailable && directDownloadUrl ? '_blank' : undefined}
+                    rel={backendUnavailable && directDownloadUrl ? 'noopener noreferrer' : undefined}
+                    download={backendUnavailable && directDownloadUrl ? undefined : true}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Tải PDF
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => localFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-400/50 bg-emerald-400/15 hover:bg-emerald-400/25 text-emerald-200 font-semibold cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    Nạp PDF từ máy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReloadNonce((n) => n + 1)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-700 text-slate-300 hover:text-cyan-300 cursor-pointer"
+                    title="Thử kết nối lại bản tương tác"
+                  >
+                    <RotateCw className="w-3.5 h-3.5" />
+                    Thử lại
+                  </button>
+                </div>
+              </div>
+              <iframe
+                src={drivePreviewUrl}
+                title={`Xem trực tiếp ${title}`}
+                allow="autoplay"
+                className="w-full flex-1 min-h-[72vh] rounded-xl border border-slate-800 bg-white shadow-2xl"
+              />
+            </div>
+          )}
+
+          {!isLoadingDoc && !useDriveEmbed && docError && (
             <div className="my-auto max-w-md rounded-2xl border border-slate-700 bg-[#0B1120] p-6 text-center space-y-4">
               <p className="text-sm text-slate-200 leading-relaxed">{docError}</p>
               {docErrorDetail && (
@@ -2536,9 +2669,19 @@ export function InteractivePdfModal({
                   <RotateCw className="w-3.5 h-3.5" />
                   Thử tải lại
                 </button>
+                <button
+                  type="button"
+                  onClick={() => localFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-400/50 bg-emerald-400/15 hover:bg-emerald-400/25 text-emerald-200 text-xs font-semibold cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Nạp PDF từ máy
+                </button>
                 <a
-                  href={downloadUrl}
-                  download
+                  href={effectiveDownloadUrl}
+                  target={backendUnavailable && directDownloadUrl ? '_blank' : undefined}
+                  rel={backendUnavailable && directDownloadUrl ? 'noopener noreferrer' : undefined}
+                  download={backendUnavailable && directDownloadUrl ? undefined : true}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold"
                 >
                   <Download className="w-3.5 h-3.5" />
