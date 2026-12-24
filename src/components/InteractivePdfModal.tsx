@@ -33,8 +33,10 @@ import {
   Italic,
   Layers,
   Loader2,
+  Lock,
   Minus,
   MousePointer2,
+  Pencil,
   PenTool,
   Plus,
   Redo2,
@@ -45,7 +47,6 @@ import {
   Type,
   Underline,
   Undo2,
-  Upload,
   UserPlus,
   X,
   ZoomIn,
@@ -2490,6 +2491,20 @@ export function InteractivePdfModal({
   };
 
   const handleAutoOpenDownloadedPdf = async () => {
+    if (!isVerifiedMember) {
+      setDeviceAutoStatus(
+        'Tính năng Chỉnh sửa chỉ áp dụng cho tài khoản thành viên đã đăng nhập & xác thực.'
+      );
+      onOpenMemberModal?.();
+      return;
+    }
+
+    if (pdfDoc && sourceBufferRef.current && !useDriveEmbed) {
+      setToolMode((prev) => (prev === 'read' ? 'draw' : prev));
+      setDeviceAutoStatus('Đã chuyển sang chế độ Chỉnh sửa cho tài liệu đang mở.');
+      return;
+    }
+
     setIsAutoLoadingDevice(true);
     setDeviceAutoStatus(null);
     try {
@@ -2497,54 +2512,24 @@ export function InteractivePdfModal({
         bookId,
         title,
         pdfUrl,
+        downloadUrl,
         driveAccessToken: getCachedDriveAccessToken(),
         driveFileId: resolvedDriveFileId,
       });
       await applyLoadedBuffer(result.buffer);
-      setDeviceAutoStatus(
-        result.matchedFileName
-          ? `Đã tự động nhận đúng tệp "${result.matchedFileName}".`
-          : 'Đã tự động mở từ bộ nhớ trình duyệt.'
-      );
+      setToolMode('draw');
+      setDeviceAutoStatus('Đã nạp trực tiếp tài liệu đang mở — sẵn sàng chỉnh sửa.');
     } catch (err) {
       const code = err instanceof Error ? err.message : String(err);
       if (code === 'AbortError' || /user aborted/i.test(code)) {
-        setIsAutoLoadingDevice(false);
         return;
       }
-
-      // If same-origin endpoint or server proxy works, silently auto-load exact PDF
-      if (pdfUrl.startsWith('/')) {
-        try {
-          const fallbackAttempt = await loadPdfArrayBufferWithDeviceCache(
-            bookId,
-            pdfUrl,
-            undefined,
-            undefined,
-            { forceRefresh: true }
-          );
-          await applyLoadedBuffer(fallbackAttempt.data);
-          setDeviceAutoStatus('Đã tự động nạp đúng tệp PDF của tài liệu này.');
-          setIsAutoLoadingDevice(false);
-          return;
-        } catch {
-          // Continue to contextual status guidance
-        }
-      }
-
-      if (code === 'NO_MATCHING_DOWNLOAD') {
+      if (code === 'DIRECT_LOAD_UNAVAILABLE') {
         setDeviceAutoStatus(
-          `Chưa tìm thấy tệp PDF vừa tải khớp với "${title}" trong thư mục Downloads (hệ thống chặn nạp nhầm tệp khác). Hãy bấm "Tải PDF" trước rồi thử lại.`
-        );
-      } else if (
-        code === 'AUTO_PICK_UNSUPPORTED' ||
-        /SecurityError|Cross origin|sub frames/i.test(code)
-      ) {
-        setDeviceAutoStatus(
-          'Trình duyệt hoặc khung xem nhúng không cho quét tự động thư mục Downloads — hãy mở trang ở tab Chrome/Edge mới hoặc bấm "Tải PDF" trực tiếp.'
+          'Không thể nạp trực tiếp tệp PDF ở chế độ tĩnh hiện tại. Vui lòng thử lại hoặc mở qua máy chủ ứng dụng.'
         );
       } else {
-        setDeviceAutoStatus(code || 'Chưa thể tự động nạp tệp PDF vừa tải.');
+        setDeviceAutoStatus(code || 'Chưa thể nạp trực tiếp tệp PDF đang mở để chỉnh sửa.');
       }
     } finally {
       setIsAutoLoadingDevice(false);
@@ -2940,15 +2925,25 @@ export function InteractivePdfModal({
             type="button"
             disabled={isAutoLoadingDevice}
             onClick={() => void handleAutoOpenDownloadedPdf()}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#070B14] border border-slate-800 hover:border-emerald-400/50 disabled:opacity-50 text-xs font-medium text-slate-200 hover:text-emerald-300 transition-colors cursor-pointer"
-            title="Tự động nhận và nạp đúng tệp PDF vừa tải về máy"
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#070B14] border text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
+              !isVerifiedMember
+                ? 'border-amber-400/35 text-amber-200 hover:border-amber-300'
+                : 'border-slate-800 hover:border-emerald-400/50 text-slate-200 hover:text-emerald-300'
+            }`}
+            title={
+              isVerifiedMember
+                ? 'Nạp trực tiếp tệp đang mở để bắt đầu chỉnh sửa'
+                : 'Chỉ tài khoản thành viên mới có thể Chỉnh sửa — bấm để đăng nhập'
+            }
           >
             {isAutoLoadingDevice ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : !isVerifiedMember ? (
+              <Lock className="w-3.5 h-3.5 text-amber-300" />
             ) : (
-              <Upload className="w-3.5 h-3.5" />
+              <Pencil className="w-3.5 h-3.5" />
             )}
-            <span className="hidden xl:inline">Mở từ máy</span>
+            <span className="hidden sm:inline">Chỉnh sửa</span>
           </button>
 
           <a
@@ -3385,11 +3380,10 @@ export function InteractivePdfModal({
             <div className="w-full h-full flex flex-col gap-3 max-w-5xl">
               <div className="shrink-0 rounded-xl border border-cyan-500/30 bg-[#0B1120] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="text-slate-300 leading-relaxed max-w-2xl">
-                  <span className="font-semibold text-cyan-300">Nạp PDF từ máy một lần: </span>
+                  <span className="font-semibold text-cyan-300">Chỉnh sửa trực tiếp (Thành viên): </span>
                   <span>
-                    Để dùng đầy đủ bút Viết, Tô vùng, Văn bản, Sửa trang và Xuất PDF trên bản tĩnh, bạn bấm{' '}
-                    <strong className="text-cyan-200">Tải PDF</strong> rồi chọn tệp vừa tải qua nút{' '}
-                    <strong className="text-emerald-300">Nạp PDF từ máy</strong>; hệ thống tự lưu vào bộ nhớ trình duyệt để những lần sau mở lại trực tiếp ngay lập tức.
+                    Tài khoản thành viên đã xác thực có thể bấm{' '}
+                    <strong className="text-emerald-300">Chỉnh sửa</strong> để nạp trực tiếp tệp đang mở và dùng đầy đủ bút Viết, Tô vùng, Văn bản, Sửa trang &amp; Xuất PDF.
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -3408,14 +3402,20 @@ export function InteractivePdfModal({
                     type="button"
                     disabled={isAutoLoadingDevice}
                     onClick={() => void handleAutoOpenDownloadedPdf()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-400/50 bg-emerald-400/15 hover:bg-emerald-400/25 disabled:opacity-50 text-emerald-200 font-semibold cursor-pointer"
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-semibold cursor-pointer disabled:opacity-50 ${
+                      !isVerifiedMember
+                        ? 'border-amber-400/50 bg-amber-400/15 hover:bg-amber-400/25 text-amber-200'
+                        : 'border-emerald-400/50 bg-emerald-400/15 hover:bg-emerald-400/25 text-emerald-200'
+                    }`}
                   >
                     {isAutoLoadingDevice ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : !isVerifiedMember ? (
+                      <Lock className="w-3.5 h-3.5" />
                     ) : (
-                      <Upload className="w-3.5 h-3.5" />
+                      <Pencil className="w-3.5 h-3.5" />
                     )}
-                    Nạp PDF từ máy
+                    Chỉnh sửa
                   </button>
                   <button
                     type="button"
@@ -3458,14 +3458,20 @@ export function InteractivePdfModal({
                   type="button"
                   disabled={isAutoLoadingDevice}
                   onClick={() => void handleAutoOpenDownloadedPdf()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-400/50 bg-emerald-400/15 hover:bg-emerald-400/25 disabled:opacity-50 text-emerald-200 text-xs font-semibold cursor-pointer"
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                    !isVerifiedMember
+                      ? 'border-amber-400/50 bg-amber-400/15 hover:bg-amber-400/25 text-amber-200'
+                      : 'border-emerald-400/50 bg-emerald-400/15 hover:bg-emerald-400/25 text-emerald-200'
+                  }`}
                 >
                   {isAutoLoadingDevice ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : !isVerifiedMember ? (
+                    <Lock className="w-3.5 h-3.5" />
                   ) : (
-                    <Upload className="w-3.5 h-3.5" />
+                    <Pencil className="w-3.5 h-3.5" />
                   )}
-                  Nạp PDF từ máy
+                  Chỉnh sửa
                 </button>
                 <a
                   href={effectiveDownloadUrl}

@@ -1662,8 +1662,7 @@ export function StudyView({
                         Giáo trình &amp; Ngân hàng đề (3)
                       </h3>
                       <p className="text-[11px] text-slate-400">
-                        Bản tĩnh: bấm <strong className="text-cyan-300">Tải PDF</strong> rồi chọn{' '}
-                        <strong className="text-emerald-300">Mở từ máy / Nạp PDF từ máy</strong> 1 lần để tự lưu &amp; dùng đủ Viết, Tô vùng, Văn bản, Sửa trang.
+                        Thành viên có thể bấm <strong className="text-emerald-300">Chỉnh sửa</strong> để nạp trực tiếp tệp đang mở &amp; dùng Viết, Tô vùng, Văn bản, Sửa trang.
                       </p>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
@@ -1710,8 +1709,7 @@ export function StudyView({
                         Giáo trình &amp; EBook Tiếng Anh Chuyên Ngành (2)
                       </h3>
                       <p className="text-[11px] text-slate-400">
-                        Bản tĩnh: bấm <strong className="text-cyan-300">Tải PDF</strong> rồi chọn{' '}
-                        <strong className="text-emerald-300">Mở từ máy / Nạp PDF từ máy</strong> 1 lần để tự lưu &amp; dùng đủ Viết, Tô vùng, Văn bản, Sửa trang.
+                        Thành viên có thể bấm <strong className="text-emerald-300">Chỉnh sửa</strong> để nạp trực tiếp tệp đang mở &amp; dùng Viết, Tô vùng, Văn bản, Sửa trang.
                       </p>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">

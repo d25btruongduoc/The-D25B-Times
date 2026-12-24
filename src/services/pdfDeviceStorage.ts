@@ -430,105 +430,6 @@ export function getLastPdfDownloadAttempt(): PdfDownloadAttempt | null {
   }
 }
 
-async function idbGetStoredHandle(key: string): Promise<FileSystemDirectoryHandle | null> {
-  const db = await openWorkspaceDb();
-  if (!db) return null;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(HANDLES_STORE, 'readonly');
-      const req = tx.objectStore(HANDLES_STORE).get(key);
-      req.onsuccess = () => {
-        const res = req.result as { key: string; handle?: FileSystemDirectoryHandle } | undefined;
-        resolve(res?.handle || null);
-      };
-      req.onerror = () => resolve(null);
-      tx.oncomplete = () => db.close();
-      tx.onerror = () => db.close();
-    } catch {
-      db.close();
-      resolve(null);
-    }
-  });
-}
-
-async function idbPutStoredHandle(key: string, handle: FileSystemDirectoryHandle): Promise<void> {
-  const db = await openWorkspaceDb();
-  if (!db) return;
-  return new Promise((resolve) => {
-    try {
-      const tx = db.transaction(HANDLES_STORE, 'readwrite');
-      tx.objectStore(HANDLES_STORE).put({ key, handle });
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve();
-      };
-    } catch {
-      db.close();
-      resolve();
-    }
-  });
-}
-
-function normalizeMatchText(raw: string): string {
-  return raw
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/gi, 'd')
-    .toLowerCase()
-    .replace(/\.pdf$/i, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
-const STOP_MATCH_TOKENS = new Set([
-  'pdf',
-  'ebook',
-  'slide',
-  'bai',
-  'giang',
-  'tai',
-  'lieu',
-  'hoc',
-  'phan',
-  'va',
-  'cua',
-  'cho',
-  'cac',
-  'for',
-  'in',
-  'and',
-  'the',
-  'drive',
-  'download',
-  'file',
-]);
-
-function extractMatchTokens(raw: string): string[] {
-  return normalizeMatchText(raw)
-    .split(/\s+/)
-    .filter((tok) => tok.length >= 2 && !STOP_MATCH_TOKENS.has(tok));
-}
-
-function scorePdfFilenameMatch(fileName: string, title: string, bookId: string): number {
-  const nameNorm = normalizeMatchText(fileName);
-  const nameTokens = new Set(extractMatchTokens(fileName));
-  const targetTokens = extractMatchTokens(`${title} ${bookId.replace(/[-_]+/g, ' ')}`);
-
-  if (targetTokens.length === 0) return 0;
-
-  let hits = 0;
-  for (const tok of targetTokens) {
-    if (nameTokens.has(tok) || (tok.length >= 3 && nameNorm.includes(tok))) {
-      hits += 1;
-    }
-  }
-  return hits / targetTokens.length;
-}
-
 export async function cacheValidatedPdfBuffer(
   bookId: string,
   pdfUrl: string,
@@ -600,18 +501,47 @@ export async function autoResolveDownloadedPdfFromDevice(params: {
   bookId: string;
   title: string;
   pdfUrl: string;
+  downloadUrl?: string;
   driveAccessToken?: string | null;
   driveFileId?: string | null;
 }): Promise<{ buffer: ArrayBuffer; matchedFileName?: string }> {
-  const { bookId, title, pdfUrl, driveAccessToken, driveFileId } = params;
+  const { bookId, title, pdfUrl, downloadUrl, driveAccessToken, driveFileId } = params;
 
   // 1) Instant resolve if already cached in browser device cache
   const cached = await tryFindCachedPdfForBook(bookId, pdfUrl);
   if (cached) {
     return { buffer: cached };
   }
+  if (downloadUrl && downloadUrl !== pdfUrl) {
+    const cachedDl = await tryFindCachedPdfForBook(bookId, downloadUrl);
+    if (cachedDl) {
+      return { buffer: cachedDl };
+    }
+  }
 
-  // 2) If user has a Google Drive session token & file ID, fetch the exact file directly (0% mismatch risk)
+  // 2) Directly load the open PDF from same-origin streaming endpoints (no OS folder/file picker)
+  const directEndpoints = [pdfUrl, downloadUrl].filter(
+    (u, idx, arr): u is string =>
+      typeof u === 'string' && u.startsWith('/') && arr.indexOf(u) === idx
+  );
+  for (const endpoint of directEndpoints) {
+    try {
+      const res = await loadPdfArrayBufferWithDeviceCache(
+        bookId,
+        endpoint,
+        undefined,
+        undefined,
+        { forceRefresh: true }
+      );
+      if (isLikelyPdfBuffer(res.data)) {
+        return { buffer: res.data, matchedFileName: `${title}.pdf` };
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+
+  // 3) If member has a Google Drive session token & file ID, fetch the open file directly
   if (driveAccessToken && driveFileId) {
     try {
       const res = await fetch(
@@ -628,106 +558,9 @@ export async function autoResolveDownloadedPdfFromDevice(params: {
         }
       }
     } catch {
-      // Fall through to Downloads folder scan
+      // Ignore Drive fetch failure
     }
   }
 
-  // 3) Auto-scan the user's Downloads folder via File System Access API (no manual single-file upload!)
-  const win = window as unknown as {
-    showDirectoryPicker?: (opts?: {
-      id?: string;
-      mode?: 'read' | 'readwrite';
-      startIn?: 'downloads' | 'documents' | 'desktop';
-    }) => Promise<FileSystemDirectoryHandle>;
-  };
-
-  if (typeof win.showDirectoryPicker !== 'function') {
-    throw new Error('AUTO_PICK_UNSUPPORTED');
-  }
-
-  let dirHandle = await idbGetStoredHandle('downloads_dir');
-  if (dirHandle) {
-    try {
-      const h = dirHandle as FileSystemDirectoryHandle & {
-        queryPermission?: (d: { mode: 'read' }) => Promise<PermissionState>;
-        requestPermission?: (d: { mode: 'read' }) => Promise<PermissionState>;
-      };
-      let perm: PermissionState = (await h.queryPermission?.({ mode: 'read' })) || 'prompt';
-      if (perm !== 'granted') {
-        perm = (await h.requestPermission?.({ mode: 'read' })) || 'denied';
-      }
-      if (perm !== 'granted') {
-        dirHandle = null;
-      }
-    } catch {
-      dirHandle = null;
-    }
-  }
-
-  if (!dirHandle) {
-    dirHandle = await win.showDirectoryPicker({
-      id: 'd25b-downloads',
-      mode: 'read',
-      startIn: 'downloads',
-    });
-    await idbPutStoredHandle('downloads_dir', dirHandle);
-  }
-
-  const lastAttempt = getLastPdfDownloadAttempt();
-  const isFreshDownloadForThisBook =
-    Boolean(lastAttempt) &&
-    lastAttempt!.bookId === bookId &&
-    Date.now() - lastAttempt!.timestamp <= 20 * 60 * 1000;
-
-  interface CandidateFile {
-    file: File;
-    nameScore: number;
-    isAfterDownloadClick: boolean;
-  }
-
-  const candidates: CandidateFile[] = [];
-  const entries = (
-    dirHandle as FileSystemDirectoryHandle & {
-      values: () => AsyncIterable<FileSystemHandle>;
-    }
-  ).values();
-
-  for await (const entry of entries) {
-    if (entry.kind !== 'file' || !entry.name.toLowerCase().endsWith('.pdf')) continue;
-    const fileHandle = entry as FileSystemFileHandle;
-    const file = await fileHandle.getFile();
-    const nameScore = scorePdfFilenameMatch(file.name, title, bookId);
-    const isAfterDownloadClick =
-      isFreshDownloadForThisBook &&
-      file.lastModified >= (lastAttempt?.timestamp || 0) - 8000;
-    candidates.push({ file, nameScore, isAfterDownloadClick });
-  }
-
-  if (candidates.length === 0) {
-    throw new Error('NO_MATCHING_DOWNLOAD');
-  }
-
-  // Strictly prefer files whose name matches the current document OR that were downloaded immediately after clicking "Tải PDF" on this document
-  const validCandidates = candidates.filter(
-    (c) => c.nameScore >= 0.34 || (c.isAfterDownloadClick && c.nameScore >= 0.15) || c.isAfterDownloadClick
-  );
-
-  if (validCandidates.length === 0) {
-    throw new Error('NO_MATCHING_DOWNLOAD');
-  }
-
-  validCandidates.sort((a, b) => {
-    const scoreA = a.nameScore * 10 + (a.isAfterDownloadClick ? 6 : 0);
-    const scoreB = b.nameScore * 10 + (b.isAfterDownloadClick ? 6 : 0);
-    if (Math.abs(scoreB - scoreA) > 0.15) return scoreB - scoreA;
-    return b.file.lastModified - a.file.lastModified;
-  });
-
-  const best = validCandidates[0];
-  const buffer = await best.file.arrayBuffer();
-  if (!isLikelyPdfBuffer(buffer)) {
-    throw new Error('Tệp vừa tải về chưa hoàn tất hoặc không phải PDF hợp lệ.');
-  }
-  await cacheValidatedPdfBuffer(bookId, pdfUrl, buffer);
-  return { buffer, matchedFileName: best.file.name };
+  throw new Error('DIRECT_LOAD_UNAVAILABLE');
 }
