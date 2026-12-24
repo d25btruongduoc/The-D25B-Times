@@ -54,8 +54,10 @@ import {
   getCachedDriveAccessToken,
 } from '../firebase';
 import { savePdfNotesBackupToGoogleDrive } from '../services/driveBackupService';
+import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import {
   clearDevicePdfCache,
+  evictCachedPdf,
   getDeviceStorageSummary,
   loadPdfArrayBufferWithDeviceCache,
 } from '../services/pdfDeviceStorage';
@@ -79,10 +81,36 @@ import {
   TextBoxFontFamily,
 } from '../services/pdfNotesService';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
-  import.meta.url
-).toString();
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+async function openPdfDocumentWithFallback(
+  data: ArrayBuffer,
+  onTaskCreated?: (task: ReturnType<typeof pdfjsLib.getDocument>) => void
+): Promise<PDFDocumentProxy> {
+  const tryOpen = async () => {
+    const task = pdfjsLib.getDocument({
+      data: new Uint8Array(data.slice(0)),
+    });
+    onTaskCreated?.(task);
+    return task.promise;
+  };
+
+  try {
+    return await tryOpen();
+  } catch (firstErr) {
+    const msg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+    const isWorkerIssue =
+      /worker|fetch|import|script|network|security|csp|module/i.test(msg);
+    if (!isWorkerIssue) {
+      throw firstErr;
+    }
+
+    // Fallback: load PDF.js worker module inside main bundle so blocked/proxied Worker URLs never fail
+    const workerMod = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs');
+    (globalThis as unknown as { pdfjsWorker?: unknown }).pdfjsWorker = workerMod;
+    return tryOpen();
+  }
+}
 
 export interface InteractivePdfModalProps {
   isOpen: boolean;
@@ -1023,6 +1051,8 @@ export function InteractivePdfModal({
   const [loadProgress, setLoadProgress] = useState(0);
   const [loadedFromDeviceCache, setLoadedFromDeviceCache] = useState(false);
   const [docError, setDocError] = useState<string | null>(null);
+  const [docErrorDetail, setDocErrorDetail] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   const [flowMode, setFlowMode] = useState<ReadingFlowMode>(() => {
     try {
@@ -1389,58 +1419,85 @@ export function InteractivePdfModal({
     setLoadProgress(0);
     setLoadedFromDeviceCache(false);
     setDocError(null);
+    setDocErrorDetail(null);
     sourceBufferRef.current = null;
 
-    void loadPdfArrayBufferWithDeviceCache(
-      bookId,
-      pdfUrl,
-      (pct) => {
-        if (!cancelled) setLoadProgress(pct);
-      },
-      abortCtrl.signal
-    )
-      .then(async ({ data, fromDeviceCache }) => {
-        if (cancelled) return;
-        sourceBufferRef.current = data;
-        setLoadedFromDeviceCache(fromDeviceCache);
+    const loadDocPipeline = async () => {
+      let attempt = await loadPdfArrayBufferWithDeviceCache(
+        bookId,
+        pdfUrl,
+        (pct) => {
+          if (!cancelled) setLoadProgress(pct);
+        },
+        abortCtrl.signal,
+        { forceRefresh: reloadNonce > 0 }
+      );
+      if (cancelled) return;
 
-        void getDeviceStorageSummary().then((summary) => {
-          if (!cancelled) setDeviceCacheBytes(summary.cachedPdfBytes);
+      let doc: PDFDocumentProxy;
+      try {
+        doc = await openPdfDocumentWithFallback(attempt.data, (task) => {
+          activeTask = task;
         });
-
-        const task = pdfjsLib.getDocument({
-          data: new Uint8Array(data.slice(0)),
-        });
-        activeTask = task;
-
-        const doc = await task.promise;
-        loadedDoc = doc;
-        if (cancelled) {
-          void doc.cleanup();
-          return;
+      } catch (parseErr) {
+        if (!attempt.fromDeviceCache || cancelled) {
+          throw parseErr;
         }
-        try {
-          const p1 = await doc.getPage(1);
-          const vp = p1.getViewport({ scale: 1 });
-          if (!cancelled && vp.height > 0) {
-            setDefaultAspectRatio(vp.width / vp.height);
-          }
-        } catch {
-          // Keep default A4 ratio fallback
-        }
-        if (cancelled) return;
-        setPdfDoc(doc);
-        setPdfBasePages(doc.numPages);
-        setIsLoadingDoc(false);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        console.error('[InteractivePdfModal] Load error:', err);
-        setDocError(
-          'Không thể tải tệp PDF ngay lúc này. Bạn có thể bấm Tải PDF hoặc mở thư mục gốc trên Google Drive.'
+        // Cached PDF copy may have been truncated/corrupted -> evict and re-fetch once fresh
+        await evictCachedPdf(pdfUrl);
+        setLoadProgress(0);
+        attempt = await loadPdfArrayBufferWithDeviceCache(
+          bookId,
+          pdfUrl,
+          (pct) => {
+            if (!cancelled) setLoadProgress(pct);
+          },
+          abortCtrl.signal,
+          { forceRefresh: true }
         );
-        setIsLoadingDoc(false);
+        if (cancelled) return;
+        doc = await openPdfDocumentWithFallback(attempt.data, (task) => {
+          activeTask = task;
+        });
+      }
+
+      if (cancelled) {
+        void doc.cleanup();
+        return;
+      }
+
+      sourceBufferRef.current = attempt.data;
+      setLoadedFromDeviceCache(attempt.fromDeviceCache);
+      void getDeviceStorageSummary().then((summary) => {
+        if (!cancelled) setDeviceCacheBytes(summary.cachedPdfBytes);
       });
+
+      loadedDoc = doc;
+      try {
+        const p1 = await doc.getPage(1);
+        const vp = p1.getViewport({ scale: 1 });
+        if (!cancelled && vp.height > 0) {
+          setDefaultAspectRatio(vp.width / vp.height);
+        }
+      } catch {
+        // Keep default A4 ratio fallback
+      }
+      if (cancelled) return;
+      setPdfDoc(doc);
+      setPdfBasePages(doc.numPages);
+      setIsLoadingDoc(false);
+    };
+
+    void loadDocPipeline().catch((err) => {
+      if (cancelled) return;
+      const detail = err instanceof Error ? err.message : String(err);
+      console.error('[InteractivePdfModal] Load error:', err);
+      setDocError(
+        'Không thể tải tệp PDF ngay lúc này. Bạn có thể thử tải lại, bấm Tải PDF hoặc mở thư mục gốc trên Google Drive.'
+      );
+      setDocErrorDetail(detail ? detail.slice(0, 180) : null);
+      setIsLoadingDoc(false);
+    });
 
     return () => {
       cancelled = true;
@@ -1455,7 +1512,7 @@ export function InteractivePdfModal({
       setPdfBasePages(0);
       pageElementsRef.current.clear();
     };
-  }, [isOpen, bookId, pdfUrl]);
+  }, [isOpen, bookId, pdfUrl, reloadNonce]);
 
   const handleSwipeStart = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (flowMode !== 'horizontal' || toolMode !== 'read') return;
@@ -2465,7 +2522,20 @@ export function InteractivePdfModal({
           {!isLoadingDoc && docError && (
             <div className="my-auto max-w-md rounded-2xl border border-slate-700 bg-[#0B1120] p-6 text-center space-y-4">
               <p className="text-sm text-slate-200 leading-relaxed">{docError}</p>
+              {docErrorDetail && (
+                <p className="text-[11px] font-mono text-slate-400 break-words">
+                  Chi tiết: {docErrorDetail}
+                </p>
+              )}
               <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReloadNonce((n) => n + 1)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-cyan-400/50 bg-cyan-400/10 hover:bg-cyan-400/20 text-cyan-200 text-xs font-semibold cursor-pointer"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  Thử tải lại
+                </button>
                 <a
                   href={downloadUrl}
                   download

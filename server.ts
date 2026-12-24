@@ -274,9 +274,11 @@ const DRIVE_DOWNLOAD_CATALOG: Record<string, DriveCatalogEntry> = {
 
 const DRIVE_ID_RE = /^[A-Za-z0-9_-]{10,80}$/;
 const DRIVE_FOLDER_CACHE_TTL_MS = 10 * 60_000;
-const DRIVE_DOWNLOAD_LIMIT_PER_MIN = 30;
+const DRIVE_DOWNLOAD_LIMIT_PER_MIN = 60;
+const CLOUD_RUN_MAX_FIXED_CONTENT_LENGTH = 28 * 1024 * 1024;
 const driveFileIdCache = new Map<string, { fileId: string; expiresAt: number }>();
 const driveDownloadHits = new Map<string, number[]>();
+const driveThumbCache = new Map<string, { contentType: string; data: Buffer; expiresAt: number }>();
 
 function allowDriveDownload(clientKey: string): boolean {
   const now = Date.now();
@@ -307,9 +309,30 @@ function isAllowedGoogleHost(rawUrl: string): boolean {
 }
 
 function extractHiddenInput(html: string, name: string): string | null {
-  const re = new RegExp(`name="${name}"\\s+value="([^"]+)"`, 'i');
-  const match = html.match(re);
-  return match ? match[1] : null;
+  const patterns = [
+    new RegExp(`name=["']${name}["'][^>]*?value=["']([^"']+)["']`, 'i'),
+    new RegExp(`value=["']([^"']+)["'][^>]*?name=["']${name}["']`, 'i'),
+  ];
+  for (const re of patterns) {
+    const match = html.match(re);
+    if (match?.[1]) return match[1];
+  }
+  return null;
+}
+
+function hasPdfSignature(bytes: Uint8Array): boolean {
+  const limit = Math.min(bytes.length, 512);
+  for (let i = 0; i <= limit - 4; i += 1) {
+    if (
+      bytes[i] === 0x25 && // %
+      bytes[i + 1] === 0x50 && // P
+      bytes[i + 2] === 0x44 && // D
+      bytes[i + 3] === 0x46 // F
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function resolveLatestDriveFileId(entry: DriveCatalogEntry): Promise<string> {
@@ -434,6 +457,127 @@ async function startServer() {
     res.json(limits.peek(clientKey));
   });
 
+  async function fetchDriveStreamCandidate(
+    fileId: string,
+    abortSignal: AbortSignal
+  ): Promise<{
+    upstream: globalThis.Response;
+    reader: ReadableStreamDefaultReader<Uint8Array>;
+    firstChunks: Uint8Array[];
+  } | null> {
+    const fetchWithHandshakeTimeout = async (url: string, headers: Record<string, string>) => {
+      const handshakeCtrl = new AbortController();
+      const onParentAbort = () => handshakeCtrl.abort();
+      abortSignal.addEventListener('abort', onParentAbort, { once: true });
+      const timer = setTimeout(() => handshakeCtrl.abort(), 25_000);
+      try {
+        const res = await fetch(url, {
+          headers,
+          redirect: 'follow',
+          signal: handshakeCtrl.signal,
+        });
+        clearTimeout(timer);
+        return res;
+      } catch (err) {
+        clearTimeout(timer);
+        throw err;
+      } finally {
+        abortSignal.removeEventListener('abort', onParentAbort);
+      }
+    };
+
+    const candidates = [
+      `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t`,
+      `https://drive.google.com/uc?export=download&confirm=t&id=${encodeURIComponent(fileId)}`,
+    ];
+
+    for (const startUrl of candidates) {
+      if (abortSignal.aborted) return null;
+      let upstream = await fetchWithHandshakeTimeout(startUrl, { 'User-Agent': 'Mozilla/5.0' });
+      if (!isAllowedGoogleHost(upstream.url || startUrl)) {
+        await upstream.body?.cancel();
+        continue;
+      }
+
+      const initialType = (upstream.headers.get('content-type') || '').toLowerCase();
+      if (upstream.ok && initialType.includes('text/html')) {
+        const html = await upstream.text();
+        const confirm = extractHiddenInput(html, 'confirm') || 't';
+        const uuid = extractHiddenInput(html, 'uuid');
+        const at = extractHiddenInput(html, 'at');
+        const setCookies =
+          typeof upstream.headers.getSetCookie === 'function'
+            ? upstream.headers.getSetCookie()
+            : [];
+        const cookieHeader = setCookies.map((c) => c.split(';')[0]).filter(Boolean).join('; ');
+
+        const confirmUrl = new URL('https://drive.usercontent.google.com/download');
+        confirmUrl.searchParams.set('id', fileId);
+        confirmUrl.searchParams.set('export', 'download');
+        confirmUrl.searchParams.set('confirm', confirm);
+        if (uuid) confirmUrl.searchParams.set('uuid', uuid);
+        if (at) confirmUrl.searchParams.set('at', at);
+
+        const headers: Record<string, string> = { 'User-Agent': 'Mozilla/5.0' };
+        if (cookieHeader) headers.Cookie = cookieHeader;
+
+        upstream = await fetchWithHandshakeTimeout(confirmUrl.toString(), headers);
+        if (!isAllowedGoogleHost(upstream.url || confirmUrl.toString())) {
+          await upstream.body?.cancel();
+          continue;
+        }
+      }
+
+      const finalType = (upstream.headers.get('content-type') || '').toLowerCase();
+      if (!upstream.ok || !upstream.body || finalType.includes('text/html')) {
+        await upstream.body?.cancel();
+        continue;
+      }
+
+      // Peek initial bytes to guarantee valid PDF payload before sending HTTP 200
+      const reader = upstream.body.getReader();
+      const firstChunks: Uint8Array[] = [];
+      let totalPeeked = 0;
+      try {
+        while (totalPeeked < 64) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0) {
+            firstChunks.push(value);
+            totalPeeked += value.byteLength;
+            if (totalPeeked >= 16) break;
+          }
+        }
+      } catch {
+        await reader.cancel().catch(() => undefined);
+        continue;
+      }
+
+      if (totalPeeked === 0) {
+        await reader.cancel().catch(() => undefined);
+        continue;
+      }
+
+      const combined = new Uint8Array(Math.min(512, totalPeeked));
+      let offset = 0;
+      for (const ch of firstChunks) {
+        const take = Math.min(ch.byteLength, combined.length - offset);
+        if (take <= 0) break;
+        combined.set(ch.subarray(0, take), offset);
+        offset += take;
+      }
+
+      if (!hasPdfSignature(combined)) {
+        await reader.cancel().catch(() => undefined);
+        continue;
+      }
+
+      return { upstream, reader, firstChunks };
+    }
+
+    return null;
+  }
+
   async function streamDriveAsset(
     req: Request,
     res: Response,
@@ -442,6 +586,7 @@ async function startServer() {
   ): Promise<void> {
     const clientKey = getClientKey(req);
     if (!allowDriveDownload(clientKey)) {
+      res.setHeader('Cache-Control', 'no-store');
       res.status(429).json({
         error: 'Bạn thao tác tải quá nhanh. Vui lòng đợi một phút rồi thử lại.',
       });
@@ -457,89 +602,46 @@ async function startServer() {
     res.on('close', onClose);
 
     try {
-      const fileId = entry.useDirectFileId
+      const resolvedId = entry.useDirectFileId
         ? entry.fallbackFileId
         : await resolveLatestDriveFileId(entry);
-      if (!DRIVE_ID_RE.test(fileId)) {
-        res.status(502).json({ error: 'Mã tệp Drive không hợp lệ.' });
-        return;
+
+      const fileIdsToTry = [resolvedId];
+      if (entry.fallbackFileId && entry.fallbackFileId !== resolvedId) {
+        fileIdsToTry.push(entry.fallbackFileId);
       }
 
-      const baseUrl = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download`;
-      let upstream = await fetch(baseUrl, {
-        headers: { 'User-Agent': 'Mozilla/5.0' },
-        redirect: 'follow',
-        signal: abortController.signal,
-      });
-
-      if (!isAllowedGoogleHost(upstream.url || baseUrl)) {
-        await upstream.body?.cancel();
-        res.status(502).json({ error: 'Nguồn tải chuyển hướng không hợp lệ.' });
-        return;
+      let found: Awaited<ReturnType<typeof fetchDriveStreamCandidate>> = null;
+      for (const fid of fileIdsToTry) {
+        if (!DRIVE_ID_RE.test(fid)) continue;
+        found = await fetchDriveStreamCandidate(fid, abortController.signal);
+        if (found) break;
       }
 
-      const initialType = (upstream.headers.get('content-type') || '').toLowerCase();
-      if (upstream.ok && initialType.includes('text/html')) {
-        const html = await upstream.text();
-        const confirm = extractHiddenInput(html, 'confirm') || 't';
-        const uuid = extractHiddenInput(html, 'uuid');
-        const setCookies =
-          typeof upstream.headers.getSetCookie === 'function'
-            ? upstream.headers.getSetCookie()
-            : [];
-        const cookieHeader = setCookies.map((c) => c.split(';')[0]).filter(Boolean).join('; ');
-
-        const confirmUrl = new URL('https://drive.usercontent.google.com/download');
-        confirmUrl.searchParams.set('id', fileId);
-        confirmUrl.searchParams.set('export', 'download');
-        confirmUrl.searchParams.set('confirm', confirm);
-        if (uuid) {
-          confirmUrl.searchParams.set('uuid', uuid);
-        }
-
-        const headers: Record<string, string> = { 'User-Agent': 'Mozilla/5.0' };
-        if (cookieHeader) {
-          headers.Cookie = cookieHeader;
-        }
-
-        upstream = await fetch(confirmUrl.toString(), {
-          headers,
-          redirect: 'follow',
-          signal: abortController.signal,
-        });
-
-        if (!isAllowedGoogleHost(upstream.url || confirmUrl.toString())) {
-          await upstream.body?.cancel();
-          res.status(502).json({ error: 'Nguồn tải chuyển hướng không hợp lệ.' });
-          return;
-        }
-      }
-
-      const finalType = (upstream.headers.get('content-type') || '').toLowerCase();
-      if (!upstream.ok || !upstream.body || finalType.includes('text/html')) {
-        await upstream.body?.cancel();
+      if (!found) {
+        res.setHeader('Cache-Control', 'no-store');
         res.status(502).json({
           error: 'Google Drive chưa trả về tệp PDF hợp lệ. Vui lòng thử lại sau ít phút.',
         });
         return;
       }
 
+      const { upstream, reader, firstChunks } = found;
       const contentLength = upstream.headers.get('content-length');
-      const safeContentType =
-        disposition === 'inline'
-          ? 'application/pdf'
-          : finalType && !finalType.includes('text/')
-            ? finalType.split(';')[0]
-            : 'application/pdf';
+      const numericLength =
+        contentLength && /^\d+$/.test(contentLength) ? Number(contentLength) : 0;
 
       res.status(200);
-      res.setHeader('Content-Type', safeContentType);
+      res.setHeader('Content-Type', 'application/pdf');
       res.setHeader(
         'Content-Disposition',
         `${disposition}; filename="${entry.asciiFilename}"; filename*=UTF-8''${encodeURIComponent(entry.utf8Filename)}`
       );
-      if (contentLength && /^\d+$/.test(contentLength)) {
-        res.setHeader('Content-Length', contentLength);
+      if (numericLength > 0) {
+        res.setHeader('X-Pdf-Total-Bytes', String(numericLength));
+        if (numericLength <= CLOUD_RUN_MAX_FIXED_CONTENT_LENGTH) {
+          res.setHeader('Content-Length', String(numericLength));
+        }
       }
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader(
@@ -547,13 +649,36 @@ async function startServer() {
         disposition === 'inline' ? 'private, max-age=3600' : 'no-store'
       );
 
-      await pipeline(Readable.fromWeb(upstream.body as unknown as NodeReadableStream), res);
+      for (const ch of firstChunks) {
+        if (abortController.signal.aborted || res.writableEnded) {
+          await reader.cancel().catch(() => undefined);
+          return;
+        }
+        if (!res.write(ch)) {
+          await new Promise<void>((resolve) => res.once('drain', resolve));
+        }
+      }
+
+      while (!abortController.signal.aborted && !res.writableEnded) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.byteLength > 0) {
+          if (!res.write(value)) {
+            await new Promise<void>((resolve) => res.once('drain', resolve));
+          }
+        }
+      }
+
+      if (!res.writableEnded) {
+        res.end();
+      }
     } catch (err) {
       if (abortController.signal.aborted) {
         return;
       }
       console.error('[api/drive-asset] Error:', err instanceof Error ? err.message : err);
       if (!res.headersSent) {
+        res.setHeader('Cache-Control', 'no-store');
         res.status(502).json({ error: 'Không thể kết nối tới tệp trên Google Drive lúc này.' });
       } else {
         res.end();
@@ -600,6 +725,16 @@ async function startServer() {
       return;
     }
 
+    const cachedThumb = driveThumbCache.get(key);
+    if (cachedThumb && cachedThumb.expiresAt > Date.now()) {
+      res.status(200);
+      res.setHeader('Content-Type', cachedThumb.contentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.send(cachedThumb.data);
+      return;
+    }
+
     try {
       const fileId = entry.useDirectFileId
         ? entry.fallbackFileId
@@ -629,12 +764,25 @@ async function startServer() {
         return;
       }
 
+      const imgBuf = Buffer.from(await upstream.arrayBuffer());
+      const cleanType = contentType.split(';')[0];
+      if (imgBuf.length > 0 && imgBuf.length <= 1_500_000) {
+        if (driveThumbCache.size >= 40) {
+          const oldestKey = driveThumbCache.keys().next().value;
+          if (oldestKey) driveThumbCache.delete(oldestKey);
+        }
+        driveThumbCache.set(key, {
+          contentType: cleanType,
+          data: imgBuf,
+          expiresAt: Date.now() + 60 * 60_000,
+        });
+      }
+
       res.status(200);
-      res.setHeader('Content-Type', contentType.split(';')[0]);
+      res.setHeader('Content-Type', cleanType);
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'public, max-age=86400');
-
-      await pipeline(Readable.fromWeb(upstream.body as unknown as NodeReadableStream), res);
+      res.send(imgBuf);
     } catch (err) {
       console.warn('[api/drive-thumb] Error:', err instanceof Error ? err.message : err);
       if (!res.headersSent) {

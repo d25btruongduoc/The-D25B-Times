@@ -137,26 +137,65 @@ function writeCacheIndex(entries: PdfCacheIndexEntry[]): void {
   }
 }
 
+export function isLikelyPdfBuffer(buf: ArrayBuffer): boolean {
+  if (!buf || buf.byteLength < 100) return false;
+  const view = new Uint8Array(buf, 0, Math.min(buf.byteLength, 1024));
+  for (let i = 0; i <= view.length - 5; i += 1) {
+    if (
+      view[i] === 0x25 && // %
+      view[i + 1] === 0x50 && // P
+      view[i + 2] === 0x44 && // D
+      view[i + 3] === 0x46 && // F
+      view[i + 4] === 0x2d // -
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function evictCachedPdf(pdfUrl: string): Promise<void> {
+  try {
+    if (typeof caches !== 'undefined') {
+      const cache = await caches.open(PDF_CACHE_NAME);
+      await cache.delete(pdfUrl).catch(() => undefined);
+    }
+  } catch {
+    // Ignore
+  }
+  try {
+    const next = readCacheIndex().filter((e) => e.url !== pdfUrl);
+    writeCacheIndex(next);
+  } catch {
+    // Ignore
+  }
+}
+
 export async function loadPdfArrayBufferWithDeviceCache(
   bookId: string,
   pdfUrl: string,
   onProgress?: (percent: number) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { forceRefresh?: boolean }
 ): Promise<{ data: ArrayBuffer; fromDeviceCache: boolean }> {
-  // 1) Try reading previously cached PDF directly from user's device Cache Storage
-  if (typeof caches !== 'undefined') {
+  const forceRefresh = Boolean(options?.forceRefresh);
+
+  // 1) Try reading previously cached valid PDF directly from user's device Cache Storage
+  if (!forceRefresh && typeof caches !== 'undefined') {
     try {
       const cache = await caches.open(PDF_CACHE_NAME);
       const cached = await cache.match(pdfUrl);
       if (cached && cached.ok) {
-        onProgress?.(100);
         const buf = await cached.arrayBuffer();
-        if (buf.byteLength > 100) {
+        if (isLikelyPdfBuffer(buf)) {
+          onProgress?.(100);
           const idx = readCacheIndex().filter((e) => e.url !== pdfUrl);
           idx.push({ bookId, url: pdfUrl, bytes: buf.byteLength, cachedAt: Date.now() });
           writeCacheIndex(idx.slice(-MAX_CACHED_PDF_FILES));
           return { data: buf, fromDeviceCache: true };
         }
+        // Evict corrupted or non-PDF cached payload cleanly
+        await evictCachedPdf(pdfUrl);
       }
     } catch {
       // Cache API unavailable; fall through to network fetch
@@ -164,13 +203,36 @@ export async function loadPdfArrayBufferWithDeviceCache(
   }
 
   // 2) Fetch from server proxy with streaming progress
-  const res = await fetch(pdfUrl, { credentials: 'same-origin', signal });
+  const res = await fetch(pdfUrl, {
+    credentials: 'same-origin',
+    cache: forceRefresh ? 'no-store' : 'default',
+    signal,
+  });
+
   if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
+    let serverMsg = '';
+    try {
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (ct.includes('application/json')) {
+        const json = (await res.json()) as { error?: string };
+        if (typeof json?.error === 'string') {
+          serverMsg = json.error;
+        }
+      }
+    } catch {
+      // Ignore parse error
+    }
+    throw new Error(serverMsg ? `HTTP ${res.status}: ${serverMsg}` : `HTTP ${res.status}`);
   }
 
-  const contentType = res.headers.get('content-type') || 'application/pdf';
-  const totalBytes = Number(res.headers.get('content-length') || '0');
+  const contentType = (res.headers.get('content-type') || 'application/pdf').toLowerCase();
+  if (contentType.includes('text/html')) {
+    throw new Error('Máy chủ trả về trang HTML thay vì tệp PDF');
+  }
+
+  const totalBytes = Number(
+    res.headers.get('x-pdf-total-bytes') || res.headers.get('content-length') || '0'
+  );
   let buffer: ArrayBuffer;
 
   if (res.body && typeof res.body.getReader === 'function') {
@@ -201,7 +263,11 @@ export async function loadPdfArrayBufferWithDeviceCache(
     onProgress?.(100);
   }
 
-  // 3) Save into user's local Cache Storage (bounded LRU up to MAX_CACHED_PDF_FILES)
+  if (!isLikelyPdfBuffer(buffer)) {
+    throw new Error('Dữ liệu tải về không đúng định dạng PDF (%PDF-)');
+  }
+
+  // 3) Save valid PDF into user's local Cache Storage (bounded LRU up to MAX_CACHED_PDF_FILES)
   if (
     typeof caches !== 'undefined' &&
     buffer.byteLength > 100 &&
@@ -221,7 +287,7 @@ export async function loadPdfArrayBufferWithDeviceCache(
         new Response(buffer.slice(0), {
           status: 200,
           headers: {
-            'Content-Type': contentType,
+            'Content-Type': 'application/pdf',
             'Content-Length': String(buffer.byteLength),
           },
         })

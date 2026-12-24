@@ -575,29 +575,42 @@ export async function savePdfBookStateToCloud(
     const lastPage = Math.max(1, Math.min(5000, Math.floor(state.lastPage || 1)));
 
     const existing = await getDoc(ref);
-    if (!existing.exists()) {
-      await setDoc(ref, {
-        uid,
-        bookId,
-        highlightsJson,
-        notesJson,
-        strokesJson,
-        textBoxesJson,
-        ...(pagesJson ? { pagesJson } : {}),
-        lastPage,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, {
-        highlightsJson,
-        notesJson,
-        strokesJson,
-        textBoxesJson,
-        ...(pagesJson ? { pagesJson } : { pagesJson: '' }),
-        lastPage,
-        updatedAt: serverTimestamp(),
-      });
+    const writeWithPayload = async (includeTextBoxes: boolean) => {
+      if (!existing.exists()) {
+        await setDoc(ref, {
+          uid,
+          bookId,
+          highlightsJson,
+          notesJson,
+          strokesJson,
+          ...(includeTextBoxes ? { textBoxesJson } : {}),
+          ...(pagesJson ? { pagesJson } : {}),
+          lastPage,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(ref, {
+          highlightsJson,
+          notesJson,
+          strokesJson,
+          ...(includeTextBoxes ? { textBoxesJson } : {}),
+          ...(pagesJson ? { pagesJson } : { pagesJson: '' }),
+          lastPage,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    };
+
+    try {
+      await writeWithPayload(true);
+    } catch (primaryErr) {
+      // Compatibility fallback if live deployed Firestore rules haven't added textBoxesJson yet
+      await writeWithPayload(false);
+      console.warn(
+        '[pdfNotesService] Synced legacy cloud fields without textBoxesJson:',
+        primaryErr instanceof Error ? primaryErr.message : primaryErr
+      );
     }
     return true;
   } catch (err) {
