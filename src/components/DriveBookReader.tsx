@@ -3,6 +3,7 @@ import { BookOpen, Download, Loader2, X } from 'lucide-react';
 
 export interface FramedBookCardProps {
   imageSrc: string;
+  fallbackImageSrc?: string;
   caption: string;
   href?: string;
   fallbackHref?: string;
@@ -12,8 +13,19 @@ export interface FramedBookCardProps {
   compact?: boolean;
 }
 
+function resolveAppAssetUrl(raw: string): string {
+  if (!raw) return raw;
+  if (/^(https?:|data:|blob:)/i.test(raw)) return raw;
+  const base = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+  if (raw.startsWith('/')) {
+    return `${base}${raw}`;
+  }
+  return `${base}/${raw}`;
+}
+
 export function FramedBookCard({
   imageSrc,
+  fallbackImageSrc,
   caption,
   href,
   fallbackHref,
@@ -24,7 +36,14 @@ export function FramedBookCard({
 }: FramedBookCardProps) {
   const [showConfirm, setShowConfirm] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
+  const [coverStage, setCoverStage] = useState<'primary' | 'fallback' | 'empty'>('primary');
   const timerRef = useRef<number | null>(null);
+  const activeCoverSrc =
+    coverStage === 'primary'
+      ? resolveAppAssetUrl(imageSrc)
+      : coverStage === 'fallback' && fallbackImageSrc
+        ? fallbackImageSrc
+        : '';
 
   useEffect(() => {
     return () => {
@@ -129,11 +148,23 @@ export function FramedBookCard({
       >
         <figure className="m-0 flex-1 flex flex-col items-center gap-2">
           <div className="relative w-full aspect-[3/4] overflow-hidden rounded-lg border border-white/15 bg-white p-1 shadow-inner flex items-center justify-center">
-            <img
-              src={imageSrc}
-              alt={caption}
-              className="block w-full h-full rounded object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
-            />
+            {coverStage !== 'empty' && activeCoverSrc ? (
+              <img
+                src={activeCoverSrc}
+                alt={caption}
+                onError={() =>
+                  setCoverStage((prev) =>
+                    prev === 'primary' && fallbackImageSrc ? 'fallback' : 'empty'
+                  )
+                }
+                className="block w-full h-full rounded object-cover object-top transition-transform duration-300 group-hover:scale-[1.03]"
+              />
+            ) : (
+              <div className="w-full h-full rounded bg-slate-100 flex flex-col items-center justify-center gap-1.5 text-slate-400 p-2 text-center">
+                <BookOpen className="w-7 h-7 text-cyan-600/70" />
+                <span className="text-[10px] font-medium text-slate-500 line-clamp-2">{caption}</span>
+              </div>
+            )}
           </div>
           <figcaption className="text-center px-0.5 pb-0.5 space-y-0.5 w-full mt-auto">
             <span className="block font-heading text-xs font-bold text-slate-100 group-hover:text-cyan-300 transition-colors leading-snug line-clamp-2">
@@ -175,11 +206,17 @@ export function FramedBookCard({
             <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-3">
               <div className="flex items-center gap-3.5 min-w-0">
                 <div className="w-12 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-white p-0.5 shadow-sm">
-                  <img
-                    src={imageSrc}
-                    alt={caption}
-                    className="block w-full h-auto rounded object-contain"
-                  />
+                  {coverStage !== 'empty' && activeCoverSrc ? (
+                    <img
+                      src={activeCoverSrc}
+                      alt={caption}
+                      className="block w-full h-auto rounded object-contain"
+                    />
+                  ) : (
+                    <div className="w-full aspect-[3/4] flex items-center justify-center bg-slate-100 text-cyan-600/70">
+                      <BookOpen className="w-5 h-5" />
+                    </div>
+                  )}
                 </div>
                 <div className="min-w-0">
                   <h3

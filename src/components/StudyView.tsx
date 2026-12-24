@@ -1354,6 +1354,7 @@ export function StudyView({
                       <FramedBookCard
                         compact
                         imageSrc="/assets/aistudio/image_778d5b66.png"
+                        fallbackImageSrc="https://drive.google.com/thumbnail?id=14DihKUmVQW_LQJj0EZJcADucMsD43iJj&sz=w480"
                         caption="Sách Sinh lý học Y khoa"
                         href="/api/drive-download/gpsl-sinh-ly"
                         fallbackHref="https://drive.google.com/uc?export=download&id=14DihKUmVQW_LQJj0EZJcADucMsD43iJj"
@@ -1363,6 +1364,7 @@ export function StudyView({
                       <FramedBookCard
                         compact
                         imageSrc="/assets/aistudio/image_9c5b1192.png"
+                        fallbackImageSrc="https://drive.google.com/thumbnail?id=1U1LH8TYJ176lX8fUOAeH3L1OXGWrY3ZN&sz=w480"
                         caption="1000 câu trắc nghiệm Sinh lý học"
                         metaLabel="Đọc ngay · 7.4 MB"
                         onOpenReader={() => setActiveReaderBookId('gpsl-1000-tn')}
@@ -1370,6 +1372,7 @@ export function StudyView({
                       <FramedBookCard
                         compact
                         imageSrc="/assets/aistudio/image_a5077234.png"
+                        fallbackImageSrc="https://drive.google.com/thumbnail?id=1lKwH-JIAICnArvoGioqMbmJgjDeQLW0a&sz=w480"
                         caption="Trắc nghiệm Sinh lý 2022"
                         metaLabel="Đọc ngay · 79.3 MB"
                         onOpenReader={() => setActiveReaderBookId('gpsl-tn-2022')}
