@@ -31,7 +31,6 @@ interface FirebaseRuntimeConfig {
 
 export const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 export const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
-export const DRIVE_READONLY_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
 
 let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
@@ -41,7 +40,6 @@ let initPromise: Promise<{ app: FirebaseApp; auth: Auth; db: Firestore }> | null
 // Strictly in-memory OAuth access token caches (never persisted to localStorage/sessionStorage)
 let cachedSheetsAccessToken: string | null = null;
 let cachedDriveAccessToken: string | null = null;
-let cachedDriveReadAccessToken: string | null = null;
 
 export function getCachedSheetsAccessToken(): string | null {
   return cachedSheetsAccessToken;
@@ -57,10 +55,6 @@ export function getCachedDriveAccessToken(): string | null {
 
 export function clearCachedDriveAccessToken(): void {
   cachedDriveAccessToken = null;
-}
-
-export function getCachedDriveReadAccessToken(): string | null {
-  return cachedDriveReadAccessToken;
 }
 
 function cleanEnvValue(value: unknown): string {
@@ -159,7 +153,6 @@ export async function ensureFirebaseReady(): Promise<{
         if (!user) {
           cachedSheetsAccessToken = null;
           cachedDriveAccessToken = null;
-          cachedDriveReadAccessToken = null;
         }
       });
 
@@ -317,26 +310,6 @@ export async function authorizeGoogleDriveToken(): Promise<string> {
   return token;
 }
 
-export async function authorizeGoogleDriveReadToken(): Promise<string> {
-  const { auth } = await ensureFirebaseReady();
-  const provider = new GoogleAuthProvider();
-  provider.addScope(DRIVE_READONLY_SCOPE);
-  provider.addScope(DRIVE_FILE_SCOPE);
-  provider.setCustomParameters({
-    prompt: 'consent',
-    ...(auth.currentUser?.email ? { login_hint: auth.currentUser.email } : {}),
-  });
-  const result = await signInWithPopup(auth, provider);
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  const token = credential?.accessToken;
-  if (!token) {
-    throw new Error('Không nhận được quyền đọc Google Drive. Vui lòng thử lại.');
-  }
-  cachedDriveReadAccessToken = token;
-  cachedDriveAccessToken = token;
-  return token;
-}
-
 export async function authorizeGoogleSheetsToken(): Promise<string> {
   const { auth } = await ensureFirebaseReady();
   const provider = new GoogleAuthProvider();
@@ -391,7 +364,6 @@ export async function signOutMember(): Promise<void> {
   const { auth } = await ensureFirebaseReady();
   cachedSheetsAccessToken = null;
   cachedDriveAccessToken = null;
-  cachedDriveReadAccessToken = null;
   await signOut(auth);
 }
 

@@ -53,10 +53,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import {
-  authorizeGoogleDriveReadToken,
   authorizeGoogleDriveToken,
   getCachedDriveAccessToken,
-  getCachedDriveReadAccessToken,
   getPublicFirebaseApiKey,
 } from '../firebase';
 import { savePdfNotesBackupToGoogleDrive } from '../services/driveBackupService';
@@ -2516,38 +2514,28 @@ export function InteractivePdfModal({
         title,
         pdfUrl,
         downloadUrl,
-        driveAccessToken: getCachedDriveReadAccessToken() || getCachedDriveAccessToken(),
         driveFileId: resolvedDriveFileId,
         getDriveApiKey: getPublicFirebaseApiKey,
-        requestDriveReadToken: authorizeGoogleDriveReadToken,
       });
       await applyLoadedBuffer(result.buffer);
       setToolMode('draw');
       setDeviceAutoStatus('Đã nạp trực tiếp tài liệu đang mở — sẵn sàng chỉnh sửa.');
     } catch (err) {
       const code = err instanceof Error ? err.message : String(err);
-      const fbCode =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code: unknown }).code)
-          : '';
-      if (
-        code === 'AbortError' ||
-        /user aborted/i.test(code) ||
-        fbCode === 'auth/popup-closed-by-user'
-      ) {
+      if (code === 'AbortError' || /user aborted/i.test(code)) {
         return;
       }
-      if (fbCode === 'auth/popup-blocked') {
+      if (code === 'DRIVE_API_NOT_ENABLED') {
         setDeviceAutoStatus(
-          'Trình duyệt đang chặn cửa sổ cấp quyền Google Drive (popup). Hãy cho phép popup rồi bấm "Chỉnh sửa" lại.'
+          'Dự án Firebase hiện tại (gen-lang-client...) chưa bật Google Drive API nên bản tĩnh chưa tải trực tiếp được tệp.'
         );
-      } else if (code === 'DRIVE_API_NOT_ENABLED') {
+      } else if (code === 'DRIVE_API_KEY_BLOCKED') {
         setDeviceAutoStatus(
-          'Google Drive API chưa được bật trong Google Cloud Console của dự án Firebase nên bản tĩnh chưa tải trực tiếp được tệp.'
+          'API Key của dự án Firebase đang giới hạn quyền gọi Google Drive API trên bản tĩnh. Hãy mở khóa Google Drive API cho Browser key hoặc đặt VITE_PDF_PROXY_BASE / VITE_DRIVE_API_KEY.'
         );
       } else if (code === 'DIRECT_LOAD_UNAVAILABLE') {
         setDeviceAutoStatus(
-          'Không thể nạp trực tiếp tệp PDF ở chế độ tĩnh hiện tại. Vui lòng thử lại hoặc mở qua máy chủ ứng dụng.'
+          'Bản tĩnh chưa kết nối được với máy chủ proxy hoặc Drive API Key. Hãy mở qua máy chủ ứng dụng hoặc cấu hình Drive API Key công khai.'
         );
       } else {
         setDeviceAutoStatus(code || 'Chưa thể nạp trực tiếp tệp PDF đang mở để chỉnh sửa.');
