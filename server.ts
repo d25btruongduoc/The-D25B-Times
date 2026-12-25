@@ -755,6 +755,9 @@ async function startServer() {
         contentLength && /^\d+$/.test(contentLength) ? Number(contentLength) : 0;
 
       res.status(200);
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Length, X-Pdf-Total-Bytes');
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader(
         'Content-Disposition',
@@ -828,6 +831,13 @@ async function startServer() {
     }
     return undefined;
   }
+
+  app.options(['/api/drive-download/:key', '/api/drive-pdf/:key'], (_req: Request, res: Response) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.status(204).end();
+  });
 
   // Allowlisted direct download proxy for large Google Drive PDFs (bypasses virus-scan confirm screen)
   app.get('/api/drive-download/:key', async (req: Request, res: Response) => {

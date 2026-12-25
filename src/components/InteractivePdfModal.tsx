@@ -53,8 +53,11 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import {
+  authorizeGoogleDriveReadToken,
   authorizeGoogleDriveToken,
   getCachedDriveAccessToken,
+  getCachedDriveReadAccessToken,
+  getPublicFirebaseApiKey,
 } from '../firebase';
 import { savePdfNotesBackupToGoogleDrive } from '../services/driveBackupService';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
@@ -2513,18 +2516,36 @@ export function InteractivePdfModal({
         title,
         pdfUrl,
         downloadUrl,
-        driveAccessToken: getCachedDriveAccessToken(),
+        driveAccessToken: getCachedDriveReadAccessToken() || getCachedDriveAccessToken(),
         driveFileId: resolvedDriveFileId,
+        getDriveApiKey: getPublicFirebaseApiKey,
+        requestDriveReadToken: authorizeGoogleDriveReadToken,
       });
       await applyLoadedBuffer(result.buffer);
       setToolMode('draw');
       setDeviceAutoStatus('Đã nạp trực tiếp tài liệu đang mở — sẵn sàng chỉnh sửa.');
     } catch (err) {
       const code = err instanceof Error ? err.message : String(err);
-      if (code === 'AbortError' || /user aborted/i.test(code)) {
+      const fbCode =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code)
+          : '';
+      if (
+        code === 'AbortError' ||
+        /user aborted/i.test(code) ||
+        fbCode === 'auth/popup-closed-by-user'
+      ) {
         return;
       }
-      if (code === 'DIRECT_LOAD_UNAVAILABLE') {
+      if (fbCode === 'auth/popup-blocked') {
+        setDeviceAutoStatus(
+          'Trình duyệt đang chặn cửa sổ cấp quyền Google Drive (popup). Hãy cho phép popup rồi bấm "Chỉnh sửa" lại.'
+        );
+      } else if (code === 'DRIVE_API_NOT_ENABLED') {
+        setDeviceAutoStatus(
+          'Google Drive API chưa được bật trong Google Cloud Console của dự án Firebase nên bản tĩnh chưa tải trực tiếp được tệp.'
+        );
+      } else if (code === 'DIRECT_LOAD_UNAVAILABLE') {
         setDeviceAutoStatus(
           'Không thể nạp trực tiếp tệp PDF ở chế độ tĩnh hiện tại. Vui lòng thử lại hoặc mở qua máy chủ ứng dụng.'
         );

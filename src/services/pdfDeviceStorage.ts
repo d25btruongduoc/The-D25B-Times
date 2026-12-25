@@ -497,6 +497,35 @@ export async function tryFindCachedPdfForBook(
   return null;
 }
 
+async function fetchPdfFromDriveApiWithToken(
+  driveFileId: string,
+  token: string
+): Promise<{ buffer?: ArrayBuffer; status: number; reason?: string }> {
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}?alt=media&supportsAllDrives=true`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    }
+  );
+  if (res.ok) {
+    const buf = await res.arrayBuffer();
+    if (isLikelyPdfBuffer(buf)) {
+      return { buffer: buf, status: 200 };
+    }
+    return { status: 422, reason: 'non_pdf_payload' };
+  }
+  let reason = '';
+  try {
+    const errJson = (await res.json()) as {
+      error?: { errors?: Array<{ reason?: string }>; message?: string };
+    };
+    reason = errJson?.error?.errors?.[0]?.reason || errJson?.error?.message || '';
+  } catch {
+    // Ignore parse error
+  }
+  return { status: res.status, reason };
+}
+
 export async function autoResolveDownloadedPdfFromDevice(params: {
   bookId: string;
   title: string;
@@ -504,8 +533,19 @@ export async function autoResolveDownloadedPdfFromDevice(params: {
   downloadUrl?: string;
   driveAccessToken?: string | null;
   driveFileId?: string | null;
+  getDriveApiKey?: () => Promise<string | null>;
+  requestDriveReadToken?: () => Promise<string>;
 }): Promise<{ buffer: ArrayBuffer; matchedFileName?: string }> {
-  const { bookId, title, pdfUrl, downloadUrl, driveAccessToken, driveFileId } = params;
+  const {
+    bookId,
+    title,
+    pdfUrl,
+    downloadUrl,
+    driveAccessToken,
+    driveFileId,
+    getDriveApiKey,
+    requestDriveReadToken,
+  } = params;
 
   // 1) Instant resolve if already cached in browser device cache
   const cached = await tryFindCachedPdfForBook(bookId, pdfUrl);
@@ -519,7 +559,7 @@ export async function autoResolveDownloadedPdfFromDevice(params: {
     }
   }
 
-  // 2) Directly load the open PDF from same-origin streaming endpoints (no OS folder/file picker)
+  // 2) Directly load the open PDF from same-origin streaming endpoints
   const directEndpoints = [pdfUrl, downloadUrl].filter(
     (u, idx, arr): u is string =>
       typeof u === 'string' && u.startsWith('/') && arr.indexOf(u) === idx
@@ -541,24 +581,96 @@ export async function autoResolveDownloadedPdfFromDevice(params: {
     }
   }
 
-  // 3) If member has a Google Drive session token & file ID, fetch the open file directly
-  if (driveAccessToken && driveFileId) {
-    try {
-      const res = await fetch(
-        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}?alt=media`,
-        {
-          headers: { Authorization: `Bearer ${driveAccessToken}` },
+  // 3) Try cross-origin Cloud Run backend proxy if configured or available
+  const customProxyBase =
+    typeof import.meta !== 'undefined' &&
+    typeof import.meta.env?.VITE_PDF_PROXY_BASE === 'string'
+      ? import.meta.env.VITE_PDF_PROXY_BASE.trim().replace(/\/+$/, '')
+      : '';
+  const fallbackOrigins = [
+    customProxyBase,
+    'https://ais-pre-q7r3w2h4fxmwufslmkab4o-910836020085.asia-east1.run.app',
+  ].filter(
+    (origin, idx, arr) =>
+      Boolean(origin) && arr.indexOf(origin) === idx && origin !== window.location.origin
+  );
+
+  for (const origin of fallbackOrigins) {
+    for (const endpoint of directEndpoints) {
+      try {
+        const res = await fetch(`${origin}${endpoint}`, { mode: 'cors' });
+        if (res.ok) {
+          const ct = (res.headers.get('content-type') || '').toLowerCase();
+          if (!ct.includes('text/html')) {
+            const buf = await res.arrayBuffer();
+            if (isLikelyPdfBuffer(buf)) {
+              await cacheValidatedPdfBuffer(bookId, pdfUrl, buf);
+              return { buffer: buf, matchedFileName: `${title}.pdf` };
+            }
+          }
         }
-      );
-      if (res.ok) {
-        const buf = await res.arrayBuffer();
-        if (isLikelyPdfBuffer(buf)) {
-          await cacheValidatedPdfBuffer(bookId, pdfUrl, buf);
-          return { buffer: buf, matchedFileName: `${title}.pdf` };
+      } catch {
+        // Cloud Run backend unreachable or CORS-blocked; proceed to Drive API
+      }
+    }
+  }
+
+  // 4) Direct Google Drive API v3 fetch using public API key (zero popup if Drive API enabled) or OAuth token
+  if (driveFileId) {
+    if (getDriveApiKey) {
+      try {
+        const apiKey = await getDriveApiKey();
+        if (apiKey) {
+          const res = await fetch(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}?alt=media&supportsAllDrives=true&key=${encodeURIComponent(apiKey)}`
+          );
+          if (res.ok) {
+            const buf = await res.arrayBuffer();
+            if (isLikelyPdfBuffer(buf)) {
+              await cacheValidatedPdfBuffer(bookId, pdfUrl, buf);
+              return { buffer: buf, matchedFileName: `${title}.pdf` };
+            }
+          }
+        }
+      } catch {
+        // Fall through to OAuth token fetch
+      }
+    }
+
+    if (driveAccessToken) {
+      try {
+        const attempt = await fetchPdfFromDriveApiWithToken(driveFileId, driveAccessToken);
+        if (attempt.buffer) {
+          await cacheValidatedPdfBuffer(bookId, pdfUrl, attempt.buffer);
+          return { buffer: attempt.buffer, matchedFileName: `${title}.pdf` };
+        }
+        if (attempt.reason === 'accessNotConfigured') {
+          throw new Error('DRIVE_API_NOT_ENABLED');
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message === 'DRIVE_API_NOT_ENABLED') {
+          throw err;
         }
       }
-    } catch {
-      // Ignore Drive fetch failure
+    }
+
+    if (requestDriveReadToken) {
+      const freshToken = await requestDriveReadToken();
+      const attempt = await fetchPdfFromDriveApiWithToken(driveFileId, freshToken);
+      if (attempt.buffer) {
+        await cacheValidatedPdfBuffer(bookId, pdfUrl, attempt.buffer);
+        return { buffer: attempt.buffer, matchedFileName: `${title}.pdf` };
+      }
+      if (attempt.reason === 'accessNotConfigured') {
+        throw new Error('DRIVE_API_NOT_ENABLED');
+      }
+      if (attempt.status === 403 || attempt.status === 404) {
+        throw new Error(
+          'Tài khoản Google hiện tại chưa được cấp quyền tải trực tiếp tệp Drive này (HTTP ' +
+            attempt.status +
+            ').'
+        );
+      }
     }
   }
 
