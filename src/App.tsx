@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { ExternalLink, Snowflake } from 'lucide-react';
-import { HollyAccent } from './components/ChristmasDecor';
+import { ExternalLink, Flower2 } from 'lucide-react';
+import { SpringBlossomAccent } from './components/SpringTetDecor';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
 import { CONTACTS, HandbookTab, isValidScheduleClassCode, NavSection } from './data/d25bData';
@@ -18,8 +18,8 @@ const PRIORITY_UPLOADED_IMAGES = [
   '/assets/aistudio/image_a5077234.png',
 ];
 
-const SnowfallOverlay = lazy(() =>
-  import('./components/ChristmasDecor').then((m) => ({ default: m.SnowfallOverlay }))
+const SpringPetalsOverlay = lazy(() =>
+  import('./components/SpringTetDecor').then((m) => ({ default: m.SpringPetalsOverlay }))
 );
 const QuickTasksDrawer = lazy(() =>
   import('./components/QuickTasksDrawer').then((m) => ({ default: m.QuickTasksDrawer }))
@@ -59,7 +59,7 @@ const PersonalHomeView = lazy(() =>
 const STORAGE_KEY = 'd25b_completed_deadlines_v1';
 const BOOKMARKS_KEY = 'd25b_bookmarked_courses_v1';
 const PREFERRED_CLASS_KEY = 'd25b_preferred_class_v1';
-const SNOW_ENABLED_KEY = 'd25b_christmas_snow_v1';
+const PETALS_ENABLED_KEY = 'd25b_spring_petals_v1';
 
 function resolveMemberLabel(
   profile: MemberProfile | null,
@@ -82,9 +82,9 @@ export default function App() {
   const [isPrivacyModalOpen, setIsPrivacyModalOpen] = useState(false);
   const [isTermsModalOpen, setIsTermsModalOpen] = useState(false);
   const [consentAccepted, setConsentAccepted] = useState(false);
-  const [snowEnabled, setSnowEnabled] = useState<boolean>(() => {
+  const [petalsEnabled, setPetalsEnabled] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem(SNOW_ENABLED_KEY);
+      const saved = localStorage.getItem(PETALS_ENABLED_KEY);
       return saved === null ? true : saved === '1';
     } catch {
       return true;
@@ -180,11 +180,11 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(SNOW_ENABLED_KEY, snowEnabled ? '1' : '0');
+      localStorage.setItem(PETALS_ENABLED_KEY, petalsEnabled ? '1' : '0');
     } catch {
       // ignore storage errors
     }
-  }, [snowEnabled]);
+  }, [petalsEnabled]);
 
   // Priority Stage 3 (or immediate if user opens account/profile/forum): subscribe to Firebase Auth & profile
   const shouldConnectAuth =
@@ -353,9 +353,9 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#070B14] text-slate-100 tech-grid-bg relative">
-      {priorityStage >= 2 && snowEnabled && (
+      {priorityStage >= 2 && petalsEnabled && (
         <Suspense fallback={null}>
-          <SnowfallOverlay enabled={snowEnabled} />
+          <SpringPetalsOverlay enabled={petalsEnabled} />
         </Suspense>
       )}
       <Header
@@ -500,34 +500,34 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Festive Winter Footer */}
-      <footer className="relative bg-gradient-to-b from-[#0C141D] to-[#070B14] mt-16">
+      {/* Festive Spring & Tet Footer */}
+      <footer className="relative bg-gradient-to-b from-[#130C12] to-[#070B14] mt-16">
         <div
           aria-hidden="true"
-          className="h-[2px] w-full bg-gradient-to-r from-emerald-700 via-amber-400 to-red-600 opacity-85"
+          className="h-[2px] w-full bg-gradient-to-r from-rose-600 via-amber-400 to-pink-500 opacity-85"
         />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid grid-cols-1 md:grid-cols-12 gap-8 text-sm text-slate-400">
           <div className="md:col-span-4 space-y-2">
             <div className="flex items-center gap-2">
-              <HollyAccent className="w-5 h-4 shrink-0" />
+              <SpringBlossomAccent className="w-5 h-4 shrink-0" />
               <p className="font-heading text-lg font-bold text-slate-50">The D25B Times</p>
             </div>
             <p className="text-xs leading-relaxed">
               Cổng thông tin học tập và sinh hoạt Lớp D25B — Trường Dược, Đại học Y Dược TP. Hồ Chí Minh. Thiết kế tối ưu trải nghiệm tra cứu cho sinh viên khóa D25B.
             </p>
-            <p className="text-xs text-emerald-300 font-medium pt-0.5">
-              Chúc lớp D25B một mùa Giáng sinh an lành &amp; ấm áp
+            <p className="text-xs text-amber-300 font-medium pt-0.5">
+              Chúc lớp D25B một mùa Xuân an khang, thịnh vượng &amp; gặt hái thật nhiều thành công
             </p>
             <p className="text-xs font-mono text-slate-400 pt-1">
               Lớp trưởng: {CONTACTS.classPresident.name} · Zalo {CONTACTS.classPresident.zalo}
             </p>
             <button
               type="button"
-              onClick={() => setSnowEnabled((prev) => !prev)}
+              onClick={() => setPetalsEnabled((prev) => !prev)}
               className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 hover:border-amber-400/60 bg-[#0E1525] text-xs font-medium text-slate-200 hover:text-amber-200 transition-colors cursor-pointer"
             >
-              <Snowflake className="w-3.5 h-3.5 text-sky-200 shrink-0" />
-              <span>{snowEnabled ? 'Tắt tuyết rơi' : 'Bật tuyết rơi'}</span>
+              <Flower2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>{petalsEnabled ? 'Tắt hoa xuân rơi' : 'Bật hoa xuân rơi'}</span>
             </button>
           </div>
 

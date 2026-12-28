@@ -24,6 +24,7 @@ export type {
   ScheduleCohortCode,
   ScheduleEventKind,
 } from './hk2ScheduleData';
+import { HK2_SCHEDULE_EVENTS } from './hk2ScheduleEventsData';
 
 export type HandbookTab = 'campus' | 'exam' | 'bhyt' | 'drl' | 'admin';
 
@@ -31,12 +32,22 @@ export interface ResourceLink {
   label: string;
   url: string;
   kind?: 'drive' | 'docs' | 'sheets' | 'forms' | 'external' | 'video' | 'notebook' | 'teams' | 'pdf';
+  expiresAt?: string;
 }
 
 export interface CourseDetailSection {
   title: string;
   badge?: string;
   items: string[];
+  expiresAt?: string;
+}
+
+export interface OnlineClassLink {
+  classCode: string;
+  url: string;
+  meetingId: string;
+  passcode: string;
+  expiresAt?: string;
 }
 
 export interface CourseItem {
@@ -51,6 +62,12 @@ export interface CourseItem {
   highlights: string[];
   chapters?: string[];
   sections?: CourseDetailSection[];
+  onlineClasses?: {
+    title: string;
+    badge?: string;
+    expiresAt?: string;
+    items: OnlineClassLink[];
+  };
   facultyContact?: string[];
   specialTool?:
     | 'hpt1-filename'
@@ -523,6 +540,14 @@ export const CONTACTS = {
   originalSite: 'https://sites.google.com/view/the-d25b-times/trang-ch%E1%BB%A7',
   studentPortal: 'https://sv.ump.edu.vn',
 };
+
+const HOASINH_FINAL_DATE =
+  HK2_SCHEDULE_EVENTS.filter((ev) => ev.subject.trim().toLowerCase() === 'hóa sinh')
+    .map((ev) => ev.date)
+    .sort()
+    .at(-1) || '2027-04-02';
+
+const HOASINH_ONLINE_EXPIRES_AT = `${HOASINH_FINAL_DATE}T23:59:59+07:00`;
 
 export const COURSES: CourseItem[] = [
   // NĂM 1 - HK1
@@ -1663,6 +1688,34 @@ export const COURSES: CourseItem[] = [
     summary:
       'Kho tài liệu học phần Hoá Sinh dành cho sinh viên Năm 2 – Học kỳ 2.',
     highlights: [],
+    onlineClasses: {
+      title: 'Danh sách link học trực tuyến Hoá Sinh (Cô Trang)',
+      badge: 'Theo lịch HK2',
+      expiresAt: HOASINH_ONLINE_EXPIRES_AT,
+      items: [
+        {
+          classCode: 'D25B',
+          url: 'https://teams.microsoft.com/meet/497169782799878?p=DpUh1youb7heULQIDb',
+          meetingId: '497 169 782 799 878',
+          passcode: 'Bs9uY9FW',
+          expiresAt: HOASINH_ONLINE_EXPIRES_AT,
+        },
+        {
+          classCode: 'D25C',
+          url: 'https://teams.microsoft.com/meet/466802056312514?p=7Bv2Ern7RwPp2iXjny',
+          meetingId: '466 802 056 312 514',
+          passcode: 'FK9dn93L',
+          expiresAt: HOASINH_ONLINE_EXPIRES_AT,
+        },
+        {
+          classCode: 'D25D',
+          url: 'https://teams.microsoft.com/meet/443339826278320?p=hO53qmJ6cDvPo4t98f',
+          meetingId: '443 339 826 278 320',
+          passcode: 'X2NZ2xH2',
+          expiresAt: HOASINH_ONLINE_EXPIRES_AT,
+        },
+      ],
+    },
     links: [
       {
         label: 'Kho tài liệu Hoá Sinh – Google Drive',

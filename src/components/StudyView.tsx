@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -56,6 +56,34 @@ export function extractDriveFileId(url: string): string | null {
   const idMatch = url.match(/[?&]id=([a-zA-Z0-9_-]+)/);
   if (idMatch) return idMatch[1];
   return null;
+}
+
+function isWithinExpiration(expiresAt?: string, nowMs: number = Date.now()): boolean {
+  if (!expiresAt) return true;
+  const ts = new Date(expiresAt).getTime();
+  return Number.isNaN(ts) || ts >= nowMs;
+}
+
+function renderTextWithLinks(text: string): ReactNode {
+  const urlRegex = /(https?:\/\/[^\s]+)/g;
+  const parts = text.split(urlRegex);
+  if (parts.length === 1) return text;
+  return parts.map((part, idx) => {
+    if (/^https?:\/\/[^\s]+$/i.test(part)) {
+      return (
+        <a
+          key={`${part}-${idx}`}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-cyan-400 hover:text-cyan-300 underline break-all"
+        >
+          {part}
+        </a>
+      );
+    }
+    return <Fragment key={idx}>{part}</Fragment>;
+  });
 }
 
 export function isPdfResource(link: ResourceLink): boolean {
@@ -891,6 +919,136 @@ function TthcmStageRubricSection({
   );
 }
 
+function OnlineClassesSection({
+  onlineClasses,
+}: {
+  onlineClasses: NonNullable<CourseItem['onlineClasses']>;
+}) {
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const handleCopy = async (key: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1600);
+    } catch {
+      // Ignore clipboard permission errors
+    }
+  };
+
+  if (onlineClasses.items.length === 0) return null;
+
+  return (
+    <div className="bg-[#0B1120] border border-cyan-500/35 rounded-xl p-4 sm:p-5 space-y-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="p-2 rounded-lg bg-cyan-400/15 text-cyan-300 shrink-0">
+            <Video className="w-4 h-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[11px] font-mono uppercase tracking-widest text-cyan-400 font-semibold">
+              Học trực tuyến · Microsoft Teams
+            </p>
+            <h3 className="font-heading text-base sm:text-lg font-bold text-slate-50 leading-snug">
+              {onlineClasses.title}
+            </h3>
+          </div>
+        </div>
+        {onlineClasses.badge && (
+          <span className="px-2.5 py-0.5 text-[11px] font-mono font-medium bg-cyan-400/10 text-cyan-300 border border-cyan-400/30 rounded shrink-0">
+            {onlineClasses.badge}
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        {onlineClasses.items.map((item) => {
+          const idKey = `${item.classCode}-id`;
+          const passKey = `${item.classCode}-pass`;
+          return (
+            <div
+              key={item.classCode}
+              className="flex flex-col justify-between gap-3 bg-[#070B14] border border-slate-800 hover:border-cyan-400/50 rounded-xl p-3.5 transition-colors"
+            >
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-heading text-base font-bold text-slate-50">
+                    Lớp {item.classCode}
+                  </span>
+                  <span className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider bg-slate-800 text-cyan-300 rounded">
+                    MS Teams
+                  </span>
+                </div>
+
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2 bg-[#0B1120] border border-slate-800/90 rounded-lg px-2.5 py-1.5">
+                    <div className="min-w-0">
+                      <span className="block text-[10px] uppercase tracking-wider text-slate-400">
+                        ID Cuộc họp
+                      </span>
+                      <span className="font-mono text-slate-100 select-all">
+                        {item.meetingId}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(idKey, item.meetingId.replace(/\s+/g, ''))}
+                      title="Sao chép ID cuộc họp"
+                      className="p-1.5 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded transition-colors cursor-pointer shrink-0"
+                    >
+                      {copiedKey === idKey ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 bg-[#0B1120] border border-slate-800/90 rounded-lg px-2.5 py-1.5">
+                    <div className="min-w-0">
+                      <span className="block text-[10px] uppercase tracking-wider text-slate-400">
+                        Mật mã
+                      </span>
+                      <span className="font-mono font-semibold text-cyan-300 select-all">
+                        {item.passcode}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(passKey, item.passcode)}
+                      title="Sao chép mật mã"
+                      className="p-1.5 text-slate-400 hover:text-cyan-300 hover:bg-slate-800 rounded transition-colors cursor-pointer shrink-0"
+                    >
+                      {copiedKey === passKey ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-slate-950 bg-cyan-400 hover:bg-cyan-300 rounded-lg transition-colors"
+              >
+                <Video className="w-3.5 h-3.5" />
+                <span>Vào lớp {item.classCode} (Teams)</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function getLinkMeta(kind?: ResourceLink['kind'], url?: string) {
   if (kind === 'pdf' || (url && !/^https?:/i.test(url) && url.toLowerCase().endsWith('.pdf'))) {
     return { Icon: FileText, tag: 'Tài liệu PDF' };
@@ -1233,6 +1391,7 @@ export function StudyView({
   const filteredCourses = useMemo(() => {
     if (semesterFilter === 'y3-5') return [];
     const q = searchQuery.trim().toLowerCase();
+    const nowMs = Date.now();
     return COURSES.filter((c) => {
       const matchSem = semesterFilter === 'all' || c.semesterKey === semesterFilter;
       if (!matchSem) return false;
@@ -1243,10 +1402,21 @@ export function StudyView({
         c.summary.toLowerCase().includes(q) ||
         c.highlights.some((hl) => hl.toLowerCase().includes(q)) ||
         (c.chapters?.some((ch) => ch.toLowerCase().includes(q)) ?? false) ||
+        (c.onlineClasses &&
+          isWithinExpiration(c.onlineClasses.expiresAt, nowMs) &&
+          (c.onlineClasses.title.toLowerCase().includes(q) ||
+            c.onlineClasses.items.some(
+              (item) =>
+                isWithinExpiration(item.expiresAt, nowMs) &&
+                (item.classCode.toLowerCase().includes(q) ||
+                  item.meetingId.toLowerCase().includes(q) ||
+                  item.passcode.toLowerCase().includes(q))
+            ))) ||
         (c.sections?.some(
           (sec) =>
-            sec.title.toLowerCase().includes(q) ||
-            sec.items.some((item) => item.toLowerCase().includes(q))
+            isWithinExpiration(sec.expiresAt, nowMs) &&
+            (sec.title.toLowerCase().includes(q) ||
+              sec.items.some((item) => item.toLowerCase().includes(q)))
         ) ?? false)
       );
     });
@@ -1254,7 +1424,28 @@ export function StudyView({
 
   const activeCourse: CourseItem | undefined = useMemo(() => {
     if (!selectedId) return undefined;
-    return filteredCourses.find((c) => c.id === selectedId) || COURSES.find((c) => c.id === selectedId);
+    const found =
+      filteredCourses.find((c) => c.id === selectedId) || COURSES.find((c) => c.id === selectedId);
+    if (!found) return undefined;
+    const nowMs = Date.now();
+    const activeOnlineClasses =
+      found.onlineClasses && isWithinExpiration(found.onlineClasses.expiresAt, nowMs)
+        ? {
+            ...found.onlineClasses,
+            items: found.onlineClasses.items.filter((item) =>
+              isWithinExpiration(item.expiresAt, nowMs)
+            ),
+          }
+        : undefined;
+    return {
+      ...found,
+      links: found.links.filter((l) => isWithinExpiration(l.expiresAt, nowMs)),
+      sections: found.sections?.filter((s) => isWithinExpiration(s.expiresAt, nowMs)),
+      onlineClasses:
+        activeOnlineClasses && activeOnlineClasses.items.length > 0
+          ? activeOnlineClasses
+          : undefined,
+    };
   }, [filteredCourses, selectedId]);
 
   const firstPreviewableUrl = useMemo(() => {
@@ -1624,6 +1815,10 @@ export function StudyView({
             );
           })()}
 
+          {activeCourse.onlineClasses && (
+            <OnlineClassesSection onlineClasses={activeCourse.onlineClasses} />
+          )}
+
           {/* Priority Lookup: Tài liệu & Liên kết nhanh + Inline Small Preview Window Below */}
           {(() => {
             const reportSubmissionLinks =
@@ -1863,7 +2058,12 @@ export function StudyView({
                             key={link.url + link.label}
                             className="group flex items-center justify-between gap-3 px-4 py-3 bg-[#0B1120] hover:bg-[#131C31] border border-slate-800 hover:border-cyan-400/60 rounded-lg transition-colors"
                           >
-                            <span className="flex items-center gap-3 min-w-0 flex-1">
+                            <a
+                              href={resolveAssetUrl(link.url)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center gap-3 min-w-0 flex-1"
+                            >
                               <span className="p-2 rounded-md bg-cyan-400/10 text-cyan-400 shrink-0">
                                 <Icon className="w-4 h-4" />
                               </span>
@@ -1875,7 +2075,7 @@ export function StudyView({
                                   {tag}
                                 </span>
                               </span>
-                            </span>
+                            </a>
                             <div className="flex items-center gap-2 shrink-0">
                               {isPdf && (
                                 <button
@@ -2222,7 +2422,7 @@ export function StudyView({
                         className="flex items-start gap-2.5 px-3 py-2 text-xs sm:text-sm bg-[#070B14] border border-slate-800/80 rounded-lg text-slate-200 leading-relaxed"
                       >
                         <span className="text-cyan-400 font-mono mt-0.5 shrink-0">›</span>
-                        <span>{item}</span>
+                        <span>{renderTextWithLinks(item)}</span>
                       </li>
                     ))}
                   </ul>

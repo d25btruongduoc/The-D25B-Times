@@ -239,18 +239,35 @@ function getClientSearchIndex() {
         deadlines: DEADLINES,
         schoolNotices: SCHOOL_NOTICES,
         registrationWindows: REGISTRATION_WINDOWS,
-        courses: COURSES.map((c) => ({
-          name: c.name,
-          shortCode: c.shortCode,
-          semester: c.semester,
-          category: c.category,
-          summary: c.summary,
-          highlights: c.highlights,
-          chapters: c.chapters,
-          sections: c.sections,
-          facultyContact: c.facultyContact,
-          links: c.links,
-        })),
+        courses: COURSES.map((c) => {
+          const nowMs = Date.now();
+          return {
+            name: c.name,
+            shortCode: c.shortCode,
+            semester: c.semester,
+            category: c.category,
+            summary: c.summary,
+            highlights: c.highlights,
+            chapters: c.chapters,
+            sections: c.sections?.filter(
+              (s) => !s.expiresAt || new Date(s.expiresAt).getTime() >= nowMs
+            ),
+            onlineClasses:
+              c.onlineClasses &&
+              (!c.onlineClasses.expiresAt || new Date(c.onlineClasses.expiresAt).getTime() >= nowMs)
+                ? {
+                    ...c.onlineClasses,
+                    items: c.onlineClasses.items.filter(
+                      (item) => !item.expiresAt || new Date(item.expiresAt).getTime() >= nowMs
+                    ),
+                  }
+                : undefined,
+            facultyContact: c.facultyContact,
+            links: c.links.filter(
+              (l) => !l.expiresAt || new Date(l.expiresAt).getTime() >= nowMs
+            ),
+          };
+        }),
         examForms: EXAM_FORMS,
         orientationDocs: ORIENTATION_DOCS,
         drlLinks: DRL_LINKS,

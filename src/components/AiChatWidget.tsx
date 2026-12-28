@@ -15,9 +15,9 @@ import {
   isReasoningQuery,
   tryResolveQueryLocally,
 } from '../utils/localKnowledgeSearch';
-import { CuteSnowmanWidget, SantaHat } from './ChristmasDecor';
+import { NonLaHat, SpringGoatBuddyWidget } from './SpringTetDecor';
 
-const SNOWMAN_HIDDEN_KEY = 'd25b_snowman_hidden_v1';
+const SPRING_GOAT_HIDDEN_KEY = 'd25b_spring_goat_hidden_v1';
 
 interface ChatMessage {
   id: string;
@@ -84,9 +84,9 @@ function renderFormattedLines(text: string) {
 
 export function AiChatWidget({ onNavigate }: AiChatWidgetProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [isSnowmanHidden, setIsSnowmanHidden] = useState<boolean>(() => {
+  const [isBuddyHidden, setIsBuddyHidden] = useState<boolean>(() => {
     try {
-      return localStorage.getItem(SNOWMAN_HIDDEN_KEY) === '1';
+      return localStorage.getItem(SPRING_GOAT_HIDDEN_KEY) === '1';
     } catch {
       return false;
     }
@@ -463,15 +463,15 @@ export function AiChatWidget({ onNavigate }: AiChatWidgetProps) {
         </section>
       )}
 
-      {/* Right-Edge Peeking Snowman Popup */}
+      {/* Right-Edge Peeking Spring Goat Mascot */}
       {!isOpen && (
-        <CuteSnowmanWidget
-          isHidden={isSnowmanHidden}
+        <SpringGoatBuddyWidget
+          isHidden={isBuddyHidden}
           onToggleHidden={() => {
-            setIsSnowmanHidden((prev) => {
+            setIsBuddyHidden((prev) => {
               const next = !prev;
               try {
-                localStorage.setItem(SNOWMAN_HIDDEN_KEY, next ? '1' : '0');
+                localStorage.setItem(SPRING_GOAT_HIDDEN_KEY, next ? '1' : '0');
               } catch {
                 // ignore storage errors
               }
@@ -487,10 +487,10 @@ export function AiChatWidget({ onNavigate }: AiChatWidgetProps) {
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
         aria-label={isOpen ? 'Thu gọn Trợ lí tìm kiếm' : 'Mở Trợ lí tìm kiếm'}
-        className="group relative inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white text-sm font-semibold shadow-lg ring-1 ring-amber-300/35 transition-transform hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070B14] focus-visible:ring-amber-400"
+        className="group relative inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-gradient-to-r from-rose-600 via-red-600 to-amber-600 hover:from-rose-500 hover:via-red-500 hover:to-amber-500 text-white text-sm font-semibold shadow-lg ring-1 ring-amber-300/55 transition-transform hover:-translate-y-0.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#070B14] focus-visible:ring-amber-400"
       >
         {!isOpen && (
-          <SantaHat className="christmas-hat-hover pointer-events-none absolute -top-[14px] -left-[10px] w-7 h-5 drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]" />
+          <NonLaHat className="spring-crown-hover pointer-events-none absolute -top-[13px] -left-[10px] w-7 h-[18px]" />
         )}
         {isOpen ? (
           <>

@@ -9,7 +9,12 @@ import {
   NavSection,
 } from '../data/d25bData';
 import { EditorialImage } from './EditorialImage';
-import { HollyAccent, PineBranchCorner } from './ChristmasDecor';
+import {
+  SpringBlossomAccent,
+  SpringBlossomBranchCorner,
+  SpringFireworksBackdrop,
+  SpringPeachBranchLeft,
+} from './SpringTetDecor';
 import type { PreferredScheduleClass } from '../services/memberService';
 
 const TodayScheduleCard = lazy(() =>
@@ -17,6 +22,9 @@ const TodayScheduleCard = lazy(() =>
 );
 const GiftLetterBox = lazy(() =>
   import('./GiftLetterBox').then((m) => ({ default: m.GiftLetterBox }))
+);
+const TetFortuneBox = lazy(() =>
+  import('./TetFortuneBox').then((m) => ({ default: m.TetFortuneBox }))
 );
 
 interface HomeViewProps {
@@ -40,37 +48,44 @@ export function HomeView({
 
   return (
     <div className="pb-16">
-      {/* Festive Christmas Masthead */}
-      <section className="relative overflow-hidden border-b border-emerald-900/50 bg-gradient-to-br from-[#0C211B] via-[#0B121D] to-[#1A0E14]">
-        <PineBranchCorner className="pointer-events-none hidden sm:block absolute -top-1 right-0 w-40 md:w-48 opacity-90" />
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 md:pt-16 pb-8 sm:pb-10">
+      {/* Vibrant Spring & Tet Festival Masthead */}
+      <section className="relative overflow-hidden border-b border-amber-400/45 bg-gradient-to-br from-[#4A0B1B] via-[#1C0B16] to-[#2F1A08] shadow-[inset_0_-18px_40px_-24px_rgba(251,191,36,0.35)]">
+        <SpringFireworksBackdrop />
+        <SpringPeachBranchLeft className="pointer-events-none hidden sm:block absolute -top-1 left-0 w-44 md:w-52 opacity-95" />
+        <SpringBlossomBranchCorner className="pointer-events-none hidden sm:block absolute -top-1 right-0 w-52 md:w-64 opacity-95" />
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 sm:pt-18 md:pt-20 pb-8 sm:pb-11">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-5">
             <div>
-              <div className="inline-flex items-center gap-2 text-xs uppercase tracking-widest text-amber-300 font-medium">
-                <HollyAccent className="w-5 h-4 shrink-0" />
+              <div className="inline-flex items-center gap-2 text-xs uppercase tracking-widest text-amber-300 font-semibold">
+                <SpringBlossomAccent className="w-5 h-4 shrink-0" />
                 <span>Trường Dược - Đại học Y Dược TP.Hồ Chí Minh - D25B</span>
               </div>
-              <h1 className="mt-2 font-heading text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-slate-50">
+              <h1 className="mt-2 font-heading text-4xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-slate-50 drop-shadow-[0_4px_16px_rgba(0,0,0,0.45)]">
                 The D25B Times
               </h1>
-              <p className="mt-2 text-xs sm:text-sm text-emerald-200/90 font-medium">
-                Chúc mùa Giáng sinh an lành, ấm áp &amp; kỳ thi thật rực rỡ cùng D25B
+              <p className="mt-2 text-xs sm:text-sm text-amber-200 font-medium">
+                Khai Xuân Đinh Mùi rực rỡ — Chúc tập thể D25B năm mới bình an, học tập bứt phá &amp; vạn sự như ý
               </p>
             </div>
             <div className="flex items-end justify-between md:justify-end gap-4 sm:gap-5 shrink-0">
-              <div className="text-xs sm:text-sm text-slate-300 md:text-right space-y-1">
-                <p className="font-medium text-slate-100">41–43 Đinh Tiên Hoàng, P. Sài Gòn, TP.HCM</p>
+              <div className="text-xs sm:text-sm text-slate-200 md:text-right space-y-1">
+                <p className="font-medium text-slate-50">41–43 Đinh Tiên Hoàng, P. Sài Gòn, TP.HCM</p>
                 <p className="font-mono tabular-nums text-xs leading-relaxed text-slate-300">
                   <span className="block">Cổng thông tin học tập &amp; Sinh hoạt lớp</span>
-                  <span className="block text-amber-300">Năm học 2025-2030 · Giáng sinh 2026</span>
+                  <span className="block text-amber-300 font-semibold">Năm học 2025-2030 · Khai Xuân 2027</span>
                 </p>
               </div>
               {priorityStage >= 2 ? (
-                <Suspense fallback={<div className="w-16 h-12 shrink-0" />}>
-                  <GiftLetterBox onNavigate={(section) => onNavigate(section)} />
-                </Suspense>
+                <div className="flex items-end gap-2 sm:gap-3 shrink-0">
+                  <Suspense fallback={<div className="w-16 h-12 shrink-0" />}>
+                    <TetFortuneBox />
+                  </Suspense>
+                  <Suspense fallback={<div className="w-16 h-12 shrink-0" />}>
+                    <GiftLetterBox onNavigate={(section) => onNavigate(section)} />
+                  </Suspense>
+                </div>
               ) : (
-                <div className="w-16 h-12 shrink-0" />
+                <div className="w-32 h-12 shrink-0" />
               )}
             </div>
           </div>
@@ -78,23 +93,23 @@ export function HomeView({
       </section>
 
       {/* Dải thông báo tràn viền 1 hàng: Lịch cập nhật mỗi ngày lúc 21:00 */}
-      <section className="w-full border-y border-red-500/35 bg-gradient-to-r from-[#2A1015] via-[#1B160C] to-[#0D211B] shadow-[0_4px_24px_-8px_rgba(220,38,38,0.28)]">
+      <section className="w-full border-y border-amber-400/45 bg-gradient-to-r from-[#540B1B] via-[#3B170A] to-[#540B1B] shadow-[0_6px_26px_-8px_rgba(245,158,11,0.38)]">
         <div className="w-full px-4 sm:px-6 lg:px-8 py-2.5 flex flex-nowrap items-center justify-between gap-3 text-xs sm:text-[13px] whitespace-nowrap">
           <div className="flex flex-nowrap items-center gap-2 min-w-0 flex-1 overflow-hidden">
             <span className="relative flex h-2 w-2 shrink-0">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-300 opacity-80" />
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-300 opacity-85" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-400" />
             </span>
             <span className="font-semibold text-amber-300 inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap">
               <Clock className="w-3.5 h-3.5 text-amber-300 shrink-0" />
               <span>Thời gian cập nhật:</span>
             </span>
-            <span className="text-amber-50/95 whitespace-nowrap truncate min-w-0">
+            <span className="text-amber-50 whitespace-nowrap truncate min-w-0">
               Cập nhật định kỳ mỗi ngày lúc <strong className="text-amber-200 font-semibold font-mono">21:00</strong> — dữ liệu học tập, deadline học phần và thông báo mới từ Ban cán sự.
             </span>
           </div>
           <div className="shrink-0 flex items-center text-[11px] font-mono text-amber-200 whitespace-nowrap">
-            <span className="px-2 py-0.5 rounded bg-red-600/25 border border-amber-400/40 whitespace-nowrap">
+            <span className="px-2 py-0.5 rounded bg-rose-600/35 border border-amber-400/50 whitespace-nowrap">
               21:00 hàng ngày
             </span>
           </div>
@@ -106,7 +121,7 @@ export function HomeView({
         {priorityStage >= 2 ? (
           <Suspense
             fallback={
-              <div className="rounded-xl border border-emerald-900/45 bg-[#0E1522] p-6 min-h-[210px] flex items-center justify-center text-xs font-mono text-slate-400">
+              <div className="rounded-xl border border-amber-500/20 bg-[#0E1522] p-6 min-h-[210px] flex items-center justify-center text-xs font-mono text-slate-400">
                 Đang nạp lịch học hôm nay...
               </div>
             }
@@ -114,7 +129,7 @@ export function HomeView({
             <TodayScheduleCard onNavigate={(section) => onNavigate(section)} />
           </Suspense>
         ) : (
-          <div className="rounded-xl border border-emerald-900/45 bg-[#0E1522] p-6 min-h-[210px] flex items-center justify-center text-xs font-mono text-slate-500">
+          <div className="rounded-xl border border-amber-500/20 bg-[#0E1522] p-6 min-h-[210px] flex items-center justify-center text-xs font-mono text-slate-500">
             Đang chuẩn bị lịch học...
           </div>
         )}
@@ -122,7 +137,7 @@ export function HomeView({
 
       {/* Tier 2: Priority Deadlines (Only in-progress deadline tasks) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-emerald-900/50">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-amber-400/35">
           <div>
             <p className="text-xs uppercase tracking-widest text-amber-300 font-medium">
               Công việc đang trong tiến độ
@@ -144,7 +159,7 @@ export function HomeView({
         </div>
 
         {activeDeadlines.length === 0 ? (
-          <div className="mt-6 bg-[#0E1522] border border-emerald-900/45 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="mt-6 bg-gradient-to-r from-[#170D17] to-[#0E1522] border border-amber-400/30 rounded-xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <p className="text-sm text-slate-300">
               Hiện tại không có công việc nào đang trong tiến độ deadline. Bạn có thể xem lại toàn bộ lịch trình và các mốc đã lưu trong mục Thời hạn.
             </p>
@@ -172,11 +187,11 @@ export function HomeView({
               return (
                 <article
                   key={dl.id}
-                  className="bg-[#0E1522] border border-emerald-900/45 hover:border-amber-400/50 rounded-xl p-6 flex flex-col justify-between transition-colors"
+                  className="bg-gradient-to-b from-[#170D17] to-[#0D1320] border border-amber-400/30 hover:border-amber-300/75 rounded-xl p-6 flex flex-col justify-between transition-colors shadow-[0_12px_30px_-18px_rgba(225,29,72,0.4)]"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
-                      <span className="font-medium text-emerald-300">{dl.category}</span>
+                      <span className="font-medium text-rose-300">{dl.category}</span>
                       <span className="font-mono tabular-nums text-amber-300">
                         {isDone ? 'Đã hoàn thành' : daysLeft <= 0 ? 'Hôm nay' : `Còn ${daysLeft} ngày`}
                       </span>
@@ -221,11 +236,11 @@ export function HomeView({
 
       {/* Tier 3: Recruitment & Contact */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
-        <aside className="bg-gradient-to-br from-[#0F1F1B] via-[#0F1724] to-[#1D1116] border border-emerald-900/55 rounded-xl p-6 sm:p-8">
+        <aside className="bg-gradient-to-br from-[#2B0C18] via-[#121625] to-[#261909] border border-amber-400/40 rounded-xl p-6 sm:p-8 shadow-[0_16px_40px_-22px_rgba(251,191,36,0.35)]">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-7">
               <div className="inline-flex items-center gap-1.5 text-xs uppercase tracking-widest text-amber-300 font-semibold">
-                <HollyAccent className="w-4 h-3.5 shrink-0" />
+                <SpringBlossomAccent className="w-4 h-3.5 shrink-0" />
                 <span>Góc Tuyển dụng lớp mình</span>
               </div>
               <h3 className="mt-2 font-heading text-xl sm:text-2xl font-bold text-slate-50">

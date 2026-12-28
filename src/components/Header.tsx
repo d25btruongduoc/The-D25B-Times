@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Cloud, Menu, User, X } from 'lucide-react';
 import { NavSection } from '../data/d25bData';
-import { ChristmasStringLights, SantaHat } from './ChristmasDecor';
+import { NonLaHat, TetLanternGarland } from './SpringTetDecor';
 
 interface HeaderProps {
   activeSection: NavSection;
@@ -40,7 +40,7 @@ export function Header({
   const isProfileActive = activeSection === 'profile';
 
   return (
-    <header className="sticky top-0 z-40 bg-[#080E16]/95 backdrop-blur-md border-b border-red-900/45">
+    <header className="sticky top-0 z-40 bg-[#16070D]/95 backdrop-blur-md border-b border-amber-400/45 shadow-[0_6px_28px_-10px_rgba(225,29,72,0.45)]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[74px] flex items-center justify-between gap-4">
         {/* Zone 1: Brand Logo & Wordmark */}
         <button
@@ -48,14 +48,14 @@ export function Header({
           onClick={() => handleSelect('home')}
           className="group inline-flex items-center gap-3 text-left shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-sm"
         >
-          <span className="relative inline-flex items-center justify-center shrink-0 mt-2.5">
+          <span className="relative inline-flex items-center justify-center shrink-0 mt-2">
             <img
               src={`${import.meta.env?.BASE_URL ?? '/'}assets/d25b-logo-nobg.png`}
               alt="Logo D25B"
-              className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 object-contain rounded-full ring-1 ring-amber-300/35"
+              className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 object-contain rounded-full ring-2 ring-amber-400/60"
             />
-            <SantaHat
-              className="christmas-hat-logo pointer-events-none absolute -top-[19px] sm:-top-[20px] left-1/2 w-[49px] h-[29px] sm:w-[54px] sm:h-[32px] drop-shadow-[0_2px_5px_rgba(0,0,0,0.6)]"
+            <NonLaHat
+              className="spring-crown-logo pointer-events-none absolute -top-[15px] sm:-top-[16px] left-1/2 w-[50px] h-[30px] sm:w-[54px] sm:h-[32px]"
             />
           </span>
           <span className="flex flex-col items-start min-w-0 leading-tight">
@@ -89,7 +89,7 @@ export function Header({
                 {item.label}
                 <span
                   aria-hidden="true"
-                  className={`absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-red-500 via-amber-400 to-emerald-400 transition-opacity duration-150 ${
+                  className={`absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-rose-500 via-amber-400 to-pink-400 transition-opacity duration-150 ${
                     isActive ? 'opacity-100' : 'opacity-0'
                   }`}
                 />
@@ -232,7 +232,7 @@ export function Header({
         </div>
       )}
 
-      <ChristmasStringLights />
+      <TetLanternGarland />
     </header>
   );
 }

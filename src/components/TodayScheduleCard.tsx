@@ -6,7 +6,7 @@ import {
   NavSection,
 } from '../data/d25bData';
 import { HK2_SCHEDULE_EVENTS } from '../data/hk2ScheduleEventsData';
-import { HollyAccent } from './ChristmasDecor';
+import { SpringBlossomAccent } from './SpringTetDecor';
 
 type CohortFilter = 'ALL' | 'D26' | 'D25' | 'D24' | 'D23' | 'D22' | 'HD' | 'CNDP';
 
@@ -195,13 +195,13 @@ export function TodayScheduleCard({ onNavigate }: TodayScheduleCardProps) {
   );
 
   return (
-    <div className="w-full h-full bg-[#0E1522] border border-emerald-900/50 rounded-xl p-5 sm:p-7 flex flex-col justify-between gap-5">
+    <div className="w-full h-full bg-gradient-to-b from-[#140D18] via-[#0E1522] to-[#0C1320] border border-amber-400/35 rounded-xl p-5 sm:p-7 flex flex-col justify-between gap-5 shadow-[0_14px_34px_-20px_rgba(245,158,11,0.32)]">
       <div className="space-y-4">
         {/* Card Header with Real-Time Vietnam Date */}
         <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-800/90">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2 text-xs text-slate-400 font-medium">
-              <HollyAccent className="w-4 h-3.5 shrink-0" />
+              <SpringBlossomAccent className="w-4 h-3.5 shrink-0" />
               <span className="text-amber-300 font-semibold">
                 Lịch học &amp; thi trong ngày · Toàn bộ các lớp
               </span>
@@ -215,7 +215,7 @@ export function TodayScheduleCard({ onNavigate }: TodayScheduleCardProps) {
             </p>
           </div>
 
-          <CalendarDays className="w-5 h-5 text-emerald-300 shrink-0 mt-1" aria-hidden="true" />
+          <CalendarDays className="w-5 h-5 text-amber-300 shrink-0 mt-1" aria-hidden="true" />
         </div>
 
         {/* Cohort Filter Strip — defaults to ALL classes */}
@@ -228,7 +228,7 @@ export function TodayScheduleCard({ onNavigate }: TodayScheduleCardProps) {
                 onClick={() => setCohortFilter(opt.id)}
                 className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   cohortFilter === opt.id
-                    ? 'bg-emerald-600 text-white font-semibold'
+                    ? 'bg-amber-400 text-slate-950 font-semibold'
                     : 'text-slate-400 hover:text-slate-100'
                 }`}
               >
