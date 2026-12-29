@@ -35,6 +35,7 @@ import {
   type Hit,
 } from './server/localSearch';
 import { createTtlCache, createUsageLimits } from './server/usageLimits';
+import { TEMPLE_SEAT_IDS } from './src/data/templeSeats';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -578,6 +579,558 @@ async function startServer() {
   app.get('/api/ai-quota', (req: Request, res: Response) => {
     const clientKey = getClientKey(req);
     res.json(limits.peek(clientKey));
+  });
+
+  // ---- An Lac Tu: Client IP detection, Multi-User Cushion Seating & Mai Tree Prayer Envelopes ----
+  interface TemplePresenceRecord {
+    clientId: string;
+    ip: string;
+    maskedIp: string;
+    displayName: string;
+    isSignedIn: boolean;
+    seatId: string;
+    robe: string;
+    hair: string;
+    haloTier: string;
+    nameTheme: string;
+    lastSeen: number;
+  }
+
+  interface MaiPrayerRecord {
+    id: string;
+    author: string;
+    wish: string;
+    memberUid: string;
+    branchIndex: number;
+    createdAt: string;
+  }
+
+  const TEMPLE_OCCUPANCY_TTL_MS = 28_000;
+  const MAI_PRAYERS_FILE = path.resolve(__dirname, 'server', 'mai-prayers.json');
+  const templePresence = new Map<string, TemplePresenceRecord>();
+
+  function normalizeClientIp(raw: string): string {
+    const trimmed = raw.trim();
+    if (!trimmed) return '127.0.0.1';
+    if (trimmed.startsWith('::ffff:')) return trimmed.slice(7);
+    if (trimmed === '::1') return '127.0.0.1';
+    return trimmed;
+  }
+
+  function maskIpAddress(ip: string): string {
+    if (ip.includes('.')) {
+      const parts = ip.split('.');
+      if (parts.length === 4) {
+        return `${parts[0]}.${parts[1]}.***.${parts[3]}`;
+      }
+    }
+    if (ip.includes(':')) {
+      const parts = ip.split(':').filter(Boolean);
+      if (parts.length >= 2) {
+        return `${parts[0]}:****:${parts[parts.length - 1]}`;
+      }
+    }
+    return ip.slice(0, 6) + '***';
+  }
+
+  function hashStringIndex(input: string, mod: number): number {
+    let hash = 2166136261;
+    for (let i = 0; i < input.length; i += 1) {
+      hash ^= input.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return Math.abs(hash >>> 0) % Math.max(1, mod);
+  }
+
+  function pruneStalePresence(): void {
+    const cutoff = Date.now() - TEMPLE_OCCUPANCY_TTL_MS;
+    for (const [cid, rec] of templePresence.entries()) {
+      if (rec.lastSeen < cutoff) {
+        templePresence.delete(cid);
+      }
+    }
+  }
+
+  function pickAvailableSeat(clientId: string, ip: string, preferredSeatId?: string): string {
+    pruneStalePresence();
+    const occupied = new Set<string>();
+    for (const [cid, rec] of templePresence.entries()) {
+      if (cid !== clientId) {
+        occupied.add(rec.seatId);
+      }
+    }
+
+    if (preferredSeatId && TEMPLE_SEAT_IDS.includes(preferredSeatId) && !occupied.has(preferredSeatId)) {
+      return preferredSeatId;
+    }
+
+    const existing = templePresence.get(clientId);
+    if (existing && TEMPLE_SEAT_IDS.includes(existing.seatId) && !occupied.has(existing.seatId)) {
+      return existing.seatId;
+    }
+
+    // Deterministic IP hash starting index, plus clientId offset if same IP has multiple sessions
+    const ipBase = hashStringIndex(ip, TEMPLE_SEAT_IDS.length);
+    const sameIpCount = Array.from(templePresence.values()).filter(
+      (rec) => rec.ip === ip && rec.clientId !== clientId
+    ).length;
+    const startIdx = (ipBase + sameIpCount * 3) % TEMPLE_SEAT_IDS.length;
+
+    for (let step = 0; step < TEMPLE_SEAT_IDS.length; step += 1) {
+      const candidate = TEMPLE_SEAT_IDS[(startIdx + step) % TEMPLE_SEAT_IDS.length];
+      if (!occupied.has(candidate)) {
+        return candidate;
+      }
+    }
+    return TEMPLE_SEAT_IDS[startIdx];
+  }
+
+  function publicOccupants() {
+    pruneStalePresence();
+    return Array.from(templePresence.values()).map((r) => ({
+      clientId: r.clientId,
+      maskedIp: r.maskedIp,
+      displayName: r.displayName,
+      isSignedIn: r.isSignedIn,
+      seatId: r.seatId,
+      robe: r.robe,
+      hair: r.hair,
+      haloTier: r.haloTier,
+      nameTheme: r.nameTheme,
+    }));
+  }
+
+  function loadMaiPrayers(): MaiPrayerRecord[] {
+    try {
+      if (!fs.existsSync(MAI_PRAYERS_FILE)) return [];
+      const raw = JSON.parse(fs.readFileSync(MAI_PRAYERS_FILE, 'utf-8'));
+      if (!Array.isArray(raw)) return [];
+      return raw
+        .filter(
+          (item): item is MaiPrayerRecord =>
+            Boolean(item) &&
+            typeof item.id === 'string' &&
+            typeof item.author === 'string' &&
+            typeof item.wish === 'string'
+        )
+        .slice(0, 24);
+    } catch {
+      return [];
+    }
+  }
+
+  function saveMaiPrayers(items: MaiPrayerRecord[]): void {
+    try {
+      fs.mkdirSync(path.dirname(MAI_PRAYERS_FILE), { recursive: true });
+      fs.writeFileSync(MAI_PRAYERS_FILE, JSON.stringify(items.slice(0, 24), null, 2), 'utf-8');
+    } catch {
+      // Non-fatal persistence fallback
+    }
+  }
+
+  app.get('/api/client-ip', (req: Request, res: Response) => {
+    const ip = normalizeClientIp(getClientKey(req));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ip,
+      maskedIp: maskIpAddress(ip),
+      seatPoolSize: TEMPLE_SEAT_IDS.length,
+    });
+  });
+
+  app.get('/api/temple/presence', (req: Request, res: Response) => {
+    const ip = normalizeClientIp(getClientKey(req));
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ip,
+      maskedIp: maskIpAddress(ip),
+      occupants: publicOccupants(),
+    });
+  });
+
+  app.post('/api/temple/presence/join', (req: Request, res: Response) => {
+    const ip = normalizeClientIp(getClientKey(req));
+    const maskedIp = maskIpAddress(ip);
+    const clientId =
+      typeof req.body?.clientId === 'string' && req.body.clientId.trim()
+        ? req.body.clientId.trim().slice(0, 80)
+        : `ip-${ip}-${Date.now()}`;
+    const displayName =
+      typeof req.body?.displayName === 'string' && req.body.displayName.trim()
+        ? req.body.displayName.trim().slice(0, 42)
+        : 'Khách Vãng Lai';
+    const requestedSeatId =
+      typeof req.body?.requestedSeatId === 'string' ? req.body.requestedSeatId.trim() : undefined;
+    const isSignedIn = req.body?.isSignedIn === true;
+    const robe = typeof req.body?.robe === 'string' ? req.body.robe.slice(0, 24) : 'khachVangLai';
+    const hair = typeof req.body?.hair === 'string' ? req.body.hair.slice(0, 16) : 'monk';
+    const haloTier = typeof req.body?.haloTier === 'string' ? req.body.haloTier.slice(0, 20) : 'none';
+    const nameTheme = typeof req.body?.nameTheme === 'string' ? req.body.nameTheme.slice(0, 20) : 'default';
+
+    const assignedSeatId = pickAvailableSeat(clientId, ip, requestedSeatId);
+    templePresence.set(clientId, {
+      clientId,
+      ip,
+      maskedIp,
+      displayName,
+      isSignedIn,
+      seatId: assignedSeatId,
+      robe,
+      hair,
+      haloTier,
+      nameTheme,
+      lastSeen: Date.now(),
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ip,
+      maskedIp,
+      assignedSeatId,
+      occupants: publicOccupants(),
+    });
+  });
+
+  app.post('/api/temple/presence/seat', (req: Request, res: Response) => {
+    const ip = normalizeClientIp(getClientKey(req));
+    const maskedIp = maskIpAddress(ip);
+    const clientId =
+      typeof req.body?.clientId === 'string' && req.body.clientId.trim()
+        ? req.body.clientId.trim().slice(0, 80)
+        : '';
+    const seatId =
+      typeof req.body?.seatId === 'string' ? req.body.seatId.trim() : '';
+
+    if (!clientId || !TEMPLE_SEAT_IDS.includes(seatId)) {
+      res.status(400).json({ error: 'Vị trí đệm ngồi không hợp lệ.' });
+      return;
+    }
+
+    pruneStalePresence();
+    const takenByOther = Array.from(templePresence.values()).some(
+      (rec) => rec.seatId === seatId && rec.clientId !== clientId
+    );
+    if (takenByOther) {
+      res.status(409).json({
+        error: 'Đệm ngồi này đã có người khác ngồi. Vui lòng chọn đệm trống.',
+        occupants: publicOccupants(),
+      });
+      return;
+    }
+
+    const prev = templePresence.get(clientId);
+    const displayName =
+      typeof req.body?.displayName === 'string' && req.body.displayName.trim()
+        ? req.body.displayName.trim().slice(0, 42)
+        : prev?.displayName || 'Khách Vãng Lai';
+
+    templePresence.set(clientId, {
+      clientId,
+      ip,
+      maskedIp,
+      displayName,
+      isSignedIn: req.body?.isSignedIn === true || Boolean(prev?.isSignedIn),
+      seatId,
+      robe: typeof req.body?.robe === 'string' ? req.body.robe.slice(0, 24) : prev?.robe || 'khachVangLai',
+      hair: typeof req.body?.hair === 'string' ? req.body.hair.slice(0, 16) : prev?.hair || 'monk',
+      haloTier: typeof req.body?.haloTier === 'string' ? req.body.haloTier.slice(0, 20) : prev?.haloTier || 'none',
+      nameTheme: typeof req.body?.nameTheme === 'string' ? req.body.nameTheme.slice(0, 20) : prev?.nameTheme || 'default',
+      lastSeen: Date.now(),
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      ip,
+      maskedIp,
+      assignedSeatId: seatId,
+      occupants: publicOccupants(),
+    });
+  });
+
+  app.post('/api/temple/presence/leave', (req: Request, res: Response) => {
+    const rawBody = typeof req.body === 'string' ? req.body : '';
+    let clientId = typeof req.body?.clientId === 'string' ? req.body.clientId.trim() : '';
+    if (!clientId && rawBody) {
+      try {
+        const parsed = JSON.parse(rawBody) as { clientId?: string };
+        if (typeof parsed.clientId === 'string') clientId = parsed.clientId.trim();
+      } catch {
+        // ignore parse error
+      }
+    }
+    if (clientId) {
+      templePresence.delete(clientId);
+    }
+    res.status(204).end();
+  });
+
+  app.get('/api/temple/mai-prayers', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ prayers: loadMaiPrayers() });
+  });
+
+  app.post('/api/temple/mai-prayers', (req: Request, res: Response) => {
+    const memberUid = typeof req.body?.memberUid === 'string' ? req.body.memberUid.trim() : '';
+    const author = typeof req.body?.author === 'string' ? req.body.author.trim().slice(0, 42) : '';
+    const wish = typeof req.body?.wish === 'string' ? req.body.wish.trim().slice(0, 160) : '';
+
+    if (!memberUid) {
+      res.status(401).json({
+        error: 'Chỉ thành viên đã đăng nhập mới được tự động đóng gói bao lì xì treo lên cây mai.',
+      });
+      return;
+    }
+    if (wish.length < 4) {
+      res.status(400).json({ error: 'Lời cầu nguyện cần ít nhất 4 ký tự.' });
+      return;
+    }
+
+    const existing = loadMaiPrayers();
+    const usedSlots = new Set(existing.map((e) => e.branchIndex));
+    let branchIndex = existing.length % 16;
+    for (let i = 0; i < 16; i += 1) {
+      const candidate = (existing.length + i) % 16;
+      if (!usedSlots.has(candidate)) {
+        branchIndex = candidate;
+        break;
+      }
+    }
+
+    const envelope: MaiPrayerRecord = {
+      id: `lixi-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      author: author || 'Thành viên D25B',
+      wish,
+      memberUid: memberUid.slice(0, 128),
+      branchIndex,
+      createdAt: new Date().toISOString(),
+    };
+
+    const next = [envelope, ...existing].slice(0, 24);
+    saveMaiPrayers(next);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json({ envelope, prayers: next });
+  });
+
+  // ---- An Lac Tu: 12-Hour Per-IP Kinh Dịch Fortune Cooldown & Member Auto-Save ----
+  const FORTUNE_COOLDOWN_MS = 12 * 60 * 60 * 1000;
+  const FORTUNE_COOLDOWNS_FILE = path.resolve(__dirname, 'server', 'fortune-cooldowns.json');
+  const TEMPLE_PROGRESS_FILE = path.resolve(__dirname, 'server', 'temple-progress.json');
+
+  interface FortuneCooldownRecord {
+    lastDrawnAt: number;
+    nextAllowedAt: number;
+    lastHexagramNumber: number;
+  }
+
+  interface StoredWishRecord {
+    id: string;
+    author: string;
+    wish: string;
+    createdAt: string;
+    ritual: 'cau' | 'lay' | 'huong' | 'sen' | 'daile';
+  }
+
+  interface StoredTempleProgress {
+    bows: number;
+    incense: number;
+    lotuses: number;
+    grandCeremonies: number;
+    lanterns: number;
+    donations: number;
+    meritPoints: number;
+    dharmaName: string;
+    recentWishes: StoredWishRecord[];
+  }
+
+  interface MemberTempleProgressEntry {
+    uid: string;
+    progress: StoredTempleProgress;
+    updatedAt: string;
+  }
+
+  function loadFortuneCooldowns(): Record<string, FortuneCooldownRecord> {
+    try {
+      if (!fs.existsSync(FORTUNE_COOLDOWNS_FILE)) return {};
+      const raw = JSON.parse(fs.readFileSync(FORTUNE_COOLDOWNS_FILE, 'utf-8'));
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+      return raw as Record<string, FortuneCooldownRecord>;
+    } catch {
+      return {};
+    }
+  }
+
+  function saveFortuneCooldowns(data: Record<string, FortuneCooldownRecord>): void {
+    try {
+      fs.mkdirSync(path.dirname(FORTUNE_COOLDOWNS_FILE), { recursive: true });
+      fs.writeFileSync(FORTUNE_COOLDOWNS_FILE, JSON.stringify(data, null, 2), 'utf-8');
+    } catch {
+      // Non-fatal persistence fallback
+    }
+  }
+
+  function clampInt(val: unknown, max = 1_000_000): number {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return Math.min(max, Math.floor(n));
+  }
+
+  function sanitizeWishRitual(val: unknown): StoredWishRecord['ritual'] {
+    if (val === 'lay' || val === 'huong' || val === 'sen' || val === 'daile') {
+      return val;
+    }
+    return 'cau';
+  }
+
+  function sanitizeTempleProgress(raw: unknown): StoredTempleProgress {
+    const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    const rawWishes = Array.isArray(obj.recentWishes) ? obj.recentWishes : [];
+    const recentWishes: StoredWishRecord[] = rawWishes
+      .filter((w): w is Record<string, unknown> => Boolean(w) && typeof w === 'object')
+      .map((w) => ({
+        id: typeof w.id === 'string' && w.id.trim() ? w.id.trim().slice(0, 64) : `wish-${Date.now()}`,
+        author: typeof w.author === 'string' && w.author.trim() ? w.author.trim().slice(0, 42) : 'Phật tử D25B',
+        wish: typeof w.wish === 'string' ? w.wish.trim().slice(0, 160) : '',
+        createdAt: typeof w.createdAt === 'string' && w.createdAt.trim() ? w.createdAt.trim().slice(0, 40) : new Date().toISOString(),
+        ritual: sanitizeWishRitual(w.ritual),
+      }))
+      .filter((w) => w.wish.length > 0)
+      .slice(0, 15);
+
+    return {
+      bows: clampInt(obj.bows),
+      incense: clampInt(obj.incense),
+      lotuses: clampInt(obj.lotuses),
+      grandCeremonies: clampInt(obj.grandCeremonies),
+      lanterns: clampInt(obj.lanterns),
+      donations: clampInt(obj.donations),
+      meritPoints: clampInt(obj.meritPoints),
+      dharmaName: typeof obj.dharmaName === 'string' ? obj.dharmaName.slice(0, 28) : '',
+      recentWishes,
+    };
+  }
+
+  function loadAllMemberProgress(): Record<string, MemberTempleProgressEntry> {
+    try {
+      if (!fs.existsSync(TEMPLE_PROGRESS_FILE)) return {};
+      const raw = JSON.parse(fs.readFileSync(TEMPLE_PROGRESS_FILE, 'utf-8'));
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+      return raw as Record<string, MemberTempleProgressEntry>;
+    } catch {
+      return {};
+    }
+  }
+
+  function saveAllMemberProgress(data: Record<string, MemberTempleProgressEntry>): void {
+    try {
+      fs.mkdirSync(path.dirname(TEMPLE_PROGRESS_FILE), { recursive: true });
+      fs.writeFileSync(TEMPLE_PROGRESS_FILE, JSON.stringify(data, null, 2), 'utf-8');
+    } catch {
+      // Non-fatal persistence fallback
+    }
+  }
+
+  app.get('/api/temple/fortune/status', (req: Request, res: Response) => {
+    const ip = normalizeClientIp(getClientKey(req));
+    const cooldowns = loadFortuneCooldowns();
+    const record = cooldowns[ip];
+    const now = Date.now();
+    const remainingMs = record && record.nextAllowedAt > now ? record.nextAllowedAt - now : 0;
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ip,
+      canShake: remainingMs === 0,
+      nextAllowedAt: remainingMs > 0 ? record.nextAllowedAt : null,
+      remainingMs,
+      lastHexagramNumber:
+        record && Number.isInteger(record.lastHexagramNumber) ? record.lastHexagramNumber : null,
+    });
+  });
+
+  app.post('/api/temple/fortune/draw', (req: Request, res: Response) => {
+    const ip = normalizeClientIp(getClientKey(req));
+    const cooldowns = loadFortuneCooldowns();
+    const record = cooldowns[ip];
+    const now = Date.now();
+
+    if (record && record.nextAllowedAt > now) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(429).json({
+        error: 'IP này đã xóc quẻ trong 12 giờ qua.',
+        ip,
+        canShake: false,
+        nextAllowedAt: record.nextAllowedAt,
+        remainingMs: record.nextAllowedAt - now,
+        lastHexagramNumber: record.lastHexagramNumber ?? null,
+      });
+      return;
+    }
+
+    const excludeNum = Number(req.body?.excludeNumber);
+    let pool = Array.from({ length: 64 }, (_, i) => i + 1);
+    if (Number.isInteger(excludeNum) && excludeNum >= 1 && excludeNum <= 64) {
+      pool = pool.filter((n) => n !== excludeNum);
+    }
+    const hexagramNumber = pool[Math.floor(Math.random() * pool.length)];
+    const nextAllowedAt = now + FORTUNE_COOLDOWN_MS;
+
+    cooldowns[ip] = {
+      lastDrawnAt: now,
+      nextAllowedAt,
+      lastHexagramNumber: hexagramNumber,
+    };
+    saveFortuneCooldowns(cooldowns);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      ip,
+      canShake: false,
+      hexagramNumber,
+      nextAllowedAt,
+      remainingMs: FORTUNE_COOLDOWN_MS,
+    });
+  });
+
+  app.get('/api/temple/member-progress', (req: Request, res: Response) => {
+    const uid = typeof req.query.uid === 'string' ? req.query.uid.trim().slice(0, 128) : '';
+    if (!uid) {
+      res.status(400).json({ error: 'Thiếu mã thành viên.' });
+      return;
+    }
+
+    const store = loadAllMemberProgress();
+    const entry = store[uid] ?? null;
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      uid,
+      progress: entry ? sanitizeTempleProgress(entry.progress) : null,
+      updatedAt: entry?.updatedAt ?? null,
+    });
+  });
+
+  app.post('/api/temple/member-progress', (req: Request, res: Response) => {
+    const uid = typeof req.body?.uid === 'string' ? req.body.uid.trim().slice(0, 128) : '';
+    if (!uid) {
+      res.status(400).json({ error: 'Chỉ thành viên đã đăng nhập mới có thể đồng bộ tiến trình.' });
+      return;
+    }
+
+    const progress = sanitizeTempleProgress(req.body?.progress);
+    const updatedAt = new Date().toISOString();
+    const store = loadAllMemberProgress();
+    store[uid] = { uid, progress, updatedAt };
+    saveAllMemberProgress(store);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      uid,
+      progress,
+      updatedAt,
+    });
   });
 
   async function fetchDriveStreamCandidate(

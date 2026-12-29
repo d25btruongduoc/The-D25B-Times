@@ -5,6 +5,7 @@ export type NavSection =
   | 'handbook'
   | 'library'
   | 'forum'
+  | 'temple'
   | 'profile';
 
 export {
@@ -3104,6 +3105,14 @@ export const SEARCH_INDEX: SearchIndexItem[] = [
     keywords: `${b.title} ${b.author} ${b.usage} sách ebook thư viện`,
     target: { section: 'library' as NavSection },
   })),
+  {
+    id: 'temple-an-lac-tu',
+    title: 'An Lạc Tự — Đi chùa online (Lạy Phật, dâng hương & cầu nguyện)',
+    category: 'Thủ tục' as const,
+    subtitle: 'Không gian lễ Phật, thắp nhang, dâng sen, nghe Thời Kinh & thả đèn hoa đăng đầu năm',
+    keywords: 'đi chùa online an lạc tự lạy phật dâng hương dâng sen cầu nguyện thả đèn hoa đăng xin xăm',
+    target: { section: 'temple' as NavSection },
+  },
 ];
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;

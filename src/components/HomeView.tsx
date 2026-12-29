@@ -1,5 +1,6 @@
-import { lazy, Suspense } from 'react';
-import { ArrowRight, Clock, ExternalLink } from 'lucide-react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowRight, Clock, ExternalLink, X } from 'lucide-react';
 import {
   CONTACTS,
   getActiveDeadlines,
@@ -15,16 +16,21 @@ import {
   SpringFireworksBackdrop,
   SpringPeachBranchLeft,
 } from './SpringTetDecor';
+import { MAI_TREE_BRANCH_SLOTS } from '../data/templeData';
 import type { PreferredScheduleClass } from '../services/memberService';
+import {
+  fetchMaiTreePrayers,
+  loadLocalMaiTreePrayers,
+  MAI_TREE_UPDATED_EVENT,
+  type MaiPrayerEnvelope,
+} from '../services/templeSyncService';
+import { HomeMaiTreeArt, HomePagodaArt } from './HomeTempleArtwork';
 
 const TodayScheduleCard = lazy(() =>
   import('./TodayScheduleCard').then((m) => ({ default: m.TodayScheduleCard }))
 );
 const GiftLetterBox = lazy(() =>
   import('./GiftLetterBox').then((m) => ({ default: m.GiftLetterBox }))
-);
-const TetFortuneBox = lazy(() =>
-  import('./TetFortuneBox').then((m) => ({ default: m.TetFortuneBox }))
 );
 
 interface HomeViewProps {
@@ -33,6 +39,21 @@ interface HomeViewProps {
   completedDeadlines: string[];
   preferredClass?: PreferredScheduleClass;
   onChangePreferredClass?: (cls: PreferredScheduleClass) => void;
+}
+
+function formatPrayerTimestamp(iso: string): string {
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return 'Đầu Xuân';
+    return d.toLocaleString('vi-VN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit',
+    });
+  } catch {
+    return 'Đầu Xuân';
+  }
 }
 
 export function HomeView({
@@ -45,6 +66,34 @@ export function HomeView({
   const activeDoneCount = activeDeadlines.filter((d) =>
     completedDeadlines.includes(d.id)
   ).length;
+
+  const [maiPrayers, setMaiPrayers] = useState<MaiPrayerEnvelope[]>(() =>
+    loadLocalMaiTreePrayers()
+  );
+  const [selectedEnvelope, setSelectedEnvelope] = useState<MaiPrayerEnvelope | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const syncPrayers = async () => {
+      const list = await fetchMaiTreePrayers();
+      if (active) setMaiPrayers(list);
+    };
+    void syncPrayers();
+
+    const onUpdated = () => {
+      setMaiPrayers(loadLocalMaiTreePrayers());
+    };
+    window.addEventListener(MAI_TREE_UPDATED_EVENT, onUpdated);
+    window.addEventListener('storage', onUpdated);
+
+    return () => {
+      active = false;
+      window.removeEventListener(MAI_TREE_UPDATED_EVENT, onUpdated);
+      window.removeEventListener('storage', onUpdated);
+    };
+  }, []);
+
+  const visibleEnvelopes = maiPrayers.slice(0, MAI_TREE_BRANCH_SLOTS.length);
 
   return (
     <div className="pb-16">
@@ -78,14 +127,11 @@ export function HomeView({
               {priorityStage >= 2 ? (
                 <div className="flex items-end gap-2 sm:gap-3 shrink-0">
                   <Suspense fallback={<div className="w-16 h-12 shrink-0" />}>
-                    <TetFortuneBox />
-                  </Suspense>
-                  <Suspense fallback={<div className="w-16 h-12 shrink-0" />}>
                     <GiftLetterBox onNavigate={(section) => onNavigate(section)} />
                   </Suspense>
                 </div>
               ) : (
-                <div className="w-32 h-12 shrink-0" />
+                <div className="w-16 h-12 shrink-0" />
               )}
             </div>
           </div>
@@ -116,7 +162,7 @@ export function HomeView({
         </div>
       </section>
 
-      {/* Tier 1: Full-width All-Classes Daily Schedule (loads sequentially at Stage 2 after outer shell paints) */}
+      {/* Tier 1: Full-width All-Classes Daily Schedule */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-10 sm:mt-12">
         {priorityStage >= 2 ? (
           <Suspense
@@ -135,7 +181,7 @@ export function HomeView({
         )}
       </section>
 
-      {/* Tier 2: Priority Deadlines (Only in-progress deadline tasks) */}
+      {/* Tier 2: Priority Deadlines */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-amber-400/35">
           <div>
@@ -234,6 +280,61 @@ export function HomeView({
         />
       </section>
 
+      {/* Online Temple Sanctuary & Spring Mai Tree Prayer Envelopes Showcase */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
+        <div className="relative overflow-hidden rounded-2xl border border-amber-400/45 bg-gradient-to-br from-[#340A12] via-[#170910] to-[#271507] p-6 sm:p-8 shadow-[0_20px_52px_-20px_rgba(245,158,11,0.42)]">
+          {/* Subtle Festive Headline Row */}
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-5 border-b border-amber-400/25">
+            <div>
+              <p className="text-xs uppercase tracking-widest text-amber-300 font-semibold">
+                An Lạc Tự · Chùa Ảo &amp; Cây Mai Hái Lộc Đầu Xuân
+              </p>
+              <h2 className="mt-1 font-heading text-2xl sm:text-3xl font-bold text-slate-50">
+                Đi chùa online &amp; Treo bao lì xì cầu nguyện
+              </h2>
+            </div>
+            <p className="text-xs font-mono tabular-nums text-amber-200/90 shrink-0">
+              {visibleEnvelopes.length > 0
+                ? `${visibleEnvelopes.length} phong bao lì xì cầu nguyện đang treo`
+                : 'Chưa có bao lì xì cầu nguyện'}
+            </p>
+          </div>
+
+          {/* Harmonized Unified Courtyard Scene: Left = Swaying Mai Tree | Right = Tall Majestic 5-Tier Pagoda */}
+          <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-end">
+            {/* LEFT: Blooming Mai Tree with clickable Hanging Red Envelopes */}
+            <div className="lg:col-span-5 flex flex-col items-center">
+              <HomeMaiTreeArt
+                envelopes={visibleEnvelopes}
+                onSelectEnvelope={setSelectedEnvelope}
+              />
+
+              <div className="mt-3 text-center max-w-md">
+                <p className="text-sm font-semibold text-amber-200">
+                  Cây Mai Hái Lộc Đầu Năm
+                </p>
+              </div>
+            </div>
+
+            {/* RIGHT: Larger Prominent 5-Tier An Lạc Tự Pagoda + Entry CTA */}
+            <div className="lg:col-span-7 flex flex-col items-center">
+              <HomePagodaArt />
+
+              <div className="mt-4 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('temple')}
+                  className="inline-flex items-center justify-center gap-2 px-7 py-3 rounded-lg bg-gradient-to-r from-rose-600 via-amber-500 to-amber-400 text-slate-950 font-bold text-sm hover:brightness-110 transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-lg"
+                >
+                  <span>Vào An Lạc Tự</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Tier 3: Recruitment & Contact */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
         <aside className="bg-gradient-to-br from-[#2B0C18] via-[#121625] to-[#261909] border border-amber-400/40 rounded-xl p-6 sm:p-8 shadow-[0_16px_40px_-22px_rgba(251,191,36,0.35)]">
@@ -304,6 +405,74 @@ export function HomeView({
           </div>
         </aside>
       </section>
+
+      {/* Hanging Lì Xì Prayer Viewer Modal (Rendered via Portal above sticky layers) */}
+      {selectedEnvelope &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lixi-prayer-title"
+            onClick={() => setSelectedEnvelope(null)}
+          >
+            <div
+              className="relative w-full max-w-md rounded-2xl border-2 border-amber-400/75 bg-gradient-to-b from-[#5E0D17] via-[#2C080E] to-[#140A12] p-6 shadow-[0_24px_60px_rgba(0,0,0,0.85)] gift-modal-enter"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setSelectedEnvelope(null)}
+                aria-label="Đóng"
+                className="absolute right-4 top-4 p-1.5 rounded-lg text-amber-200/80 hover:text-amber-100 hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <p className="text-xs uppercase tracking-widest text-amber-300 font-semibold">
+                Lộc Cầu Nguyện Đầu Xuân · Bao Lì Xì D25B
+              </p>
+              <h3
+                id="lixi-prayer-title"
+                className="mt-1.5 font-heading text-xl font-bold text-slate-50"
+              >
+                Lời nguyện của {selectedEnvelope.author}
+              </h3>
+
+              <div className="mt-4 rounded-xl border border-amber-400/45 bg-[#1B080C]/90 p-4 space-y-2.5">
+                <p className="text-base text-amber-50 leading-relaxed italic">
+                  &ldquo;{selectedEnvelope.wish}&rdquo;
+                </p>
+                <p className="text-xs text-amber-300 font-mono tabular-nums pt-2 border-t border-amber-400/20">
+                  Thành viên: {selectedEnvelope.author} · {formatPrayerTimestamp(selectedEnvelope.createdAt)}
+                </p>
+              </div>
+
+              <div className="mt-5 flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedEnvelope(null)}
+                  className="px-4 py-2 rounded-lg border border-amber-400/35 text-xs font-semibold text-amber-200 hover:bg-white/5 transition-colors cursor-pointer"
+                >
+                  Đóng
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedEnvelope(null);
+                    onNavigate('temple');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-gradient-to-r from-rose-600 via-amber-500 to-amber-400 text-slate-950 text-xs font-bold hover:brightness-110 transition-all whitespace-nowrap shrink-0 cursor-pointer shadow"
+                >
+                  <span>Vào An Lạc Tự gửi lời nguyện</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

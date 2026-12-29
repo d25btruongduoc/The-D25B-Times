@@ -1,0 +1,2240 @@
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Award,
+  BookOpen,
+  Check,
+  Coins,
+  Copy,
+  Flame,
+  Flower,
+  Lock,
+  LogIn,
+  Music,
+  ScrollText,
+  Users,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import type { IChingHexagram } from '../data/ichingData';
+import {
+  ALTAR_GLOWS,
+  AMBIENT_COMPANIONS,
+  DEFAULT_HOME_SEAT_ID,
+  getNextTempleRank,
+  getRawMeritRank,
+  getTempleRank,
+  loadTempleState,
+  MERIT_BANK_INFO,
+  saveTempleState,
+  TEMPLE_ASSETS,
+  TEMPLE_CHANTS,
+  TEMPLE_POINTS,
+  TEMPLE_RANKS,
+  TEMPLE_SEATS,
+  TEMPLE_STAGE_HEIGHT,
+  TEMPLE_STAGE_WIDTH,
+  type TempleProgressState,
+  type TempleSeat,
+  type TempleWishRecord,
+  WISH_PRESETS,
+} from '../data/templeData';
+import {
+  BrownFloorCushion2D,
+  ChibiHairStyle,
+  ChibiHaloTier,
+  ChibiPose,
+  ChibiRobeVariant,
+  DharmaNameplate,
+  DharmaNameTheme,
+  TempleChibiCharacter,
+} from './TempleChibiCharacter';
+import { getSavedIChingHexagram, TetFortuneModal } from './TetFortuneBox';
+import {
+  changeTempleSeat,
+  fetchMemberTempleProgress,
+  getOrCreateTempleClientId,
+  getSavedTempleSeatId,
+  joinTemplePresence,
+  leaveTemplePresence,
+  packagePrayerToMaiTree,
+  saveMemberTempleProgress,
+  type TempleOccupant,
+} from '../services/templeSyncService';
+
+interface TempleViewProps {
+  memberName?: string | null;
+  memberUid?: string | null;
+  isSignedIn?: boolean;
+  onOpenMemberModal?: () => void;
+}
+
+type SfxKey = keyof typeof TEMPLE_ASSETS.sfx;
+
+interface FloatingLantern {
+  id: string;
+  x: number;
+  y: number;
+  wish: string;
+  author: string;
+}
+
+interface FlyingLotus {
+  id: string;
+  x: number;
+  y: number;
+  delayMs: number;
+}
+
+interface FallingPetal {
+  id: string;
+  leftPct: number;
+  delayMs: number;
+  dx: number;
+  sizePx: number;
+}
+
+interface SmokePuff {
+  id: string;
+  dx: number;
+  sizePx: number;
+  delayMs: number;
+}
+
+interface DevoteeVisualState {
+  x: number;
+  y: number;
+  pose: ChibiPose;
+  facing: 'up' | 'down';
+  walkStep: number;
+  xamStep: number;
+  aura: boolean;
+  onCenserMat: boolean;
+  label?: string;
+}
+
+function getPerspectiveScale(y: number): number {
+  const ratio = Math.max(0.4, (y - 592) / (870 - 592));
+  return Math.pow(ratio, 0.52);
+}
+
+function getSeatById(seatId: string): TempleSeat {
+  return (
+    TEMPLE_SEATS.find((s) => s.id === seatId) ||
+    TEMPLE_SEATS.find((s) => s.id === DEFAULT_HOME_SEAT_ID) ||
+    TEMPLE_SEATS[0]
+  );
+}
+
+const VALID_ROBES = new Set<string>([
+  'khachVangLai',
+  'soCo',
+  'cuSi',
+  'hoPhap',
+  'truongBan',
+  'saDi',
+  'daiDuc',
+  'thuongToa',
+  'hoaThuong',
+  'playerGrey',
+  'lamBlue',
+  'ochre',
+  'slateBlue',
+]);
+
+function isValidRobe(val: string): val is ChibiRobeVariant {
+  return VALID_ROBES.has(val);
+}
+
+function isValidHair(val: string): val is ChibiHairStyle {
+  return val === 'monk' || val === 'bun' || val === 'bob';
+}
+
+function isValidHaloTier(val?: string): val is ChibiHaloTier {
+  return val === 'none' || val === 'small' || val === 'medium' || val === 'rainbowLarge';
+}
+
+function isValidNameTheme(val?: string): val is DharmaNameTheme {
+  return (
+    val === 'default' ||
+    val === 'green' ||
+    val === 'navy' ||
+    val === 'brightYellow' ||
+    val === 'rainbow'
+  );
+}
+
+function formatWishTime(iso: string): string {
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return 'Hôm nay';
+    return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return 'Hôm nay';
+  }
+}
+
+const LAST_MEMBER_UID_KEY = 'd25b_temple_last_uid_v1';
+
+function mergeTempleProgress(
+  remote: TempleProgressState,
+  local: TempleProgressState,
+  sameUser: boolean
+): TempleProgressState {
+  if (!sameUser) return remote;
+  const wishMap = new Map<string, TempleWishRecord>();
+  [...remote.recentWishes, ...local.recentWishes].forEach((item) => {
+    if (item && item.id && !wishMap.has(item.id)) {
+      wishMap.set(item.id, item);
+    }
+  });
+  const mergedWishes = Array.from(wishMap.values())
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .slice(0, 15);
+
+  return {
+    bows: Math.max(remote.bows, local.bows),
+    incense: Math.max(remote.incense, local.incense),
+    lotuses: Math.max(remote.lotuses, local.lotuses),
+    grandCeremonies: Math.max(remote.grandCeremonies, local.grandCeremonies),
+    lanterns: Math.max(remote.lanterns, local.lanterns),
+    donations: Math.max(remote.donations, local.donations),
+    meritPoints: Math.max(remote.meritPoints, local.meritPoints),
+    dharmaName: remote.dharmaName.trim() || local.dharmaName.trim(),
+    recentWishes: mergedWishes.length > 0 ? mergedWishes : remote.recentWishes,
+  };
+}
+
+export function TempleView({
+  memberName,
+  memberUid,
+  isSignedIn = false,
+  onOpenMemberModal,
+}: TempleViewProps) {
+  const clientId = useMemo(() => getOrCreateTempleClientId(), []);
+  const initialSeat = useMemo(
+    () => getSeatById(getSavedTempleSeatId() || DEFAULT_HOME_SEAT_ID),
+    []
+  );
+
+  const [progress, setProgress] = useState<TempleProgressState>(() => loadTempleState());
+  const [sfxEnabled, setSfxEnabled] = useState(true);
+  const [activeTrackId, setActiveTrackId] = useState<'none' | 'music1' | 'music2'>('none');
+  const [isBusy, setIsBusy] = useState(false);
+
+  const [currentSeatId, setCurrentSeatId] = useState<string>(initialSeat.id);
+  const [clientIp, setClientIp] = useState<string>('Đang dò IP...');
+  const [occupants, setOccupants] = useState<TempleOccupant[]>([]);
+
+  const [devotee, setDevotee] = useState<DevoteeVisualState>({
+    x: initialSeat.x,
+    y: initialSeat.y,
+    pose: 'sit',
+    facing: 'up',
+    walkStep: 0,
+    xamStep: 0,
+    aura: false,
+    onCenserMat: false,
+  });
+
+  const [companionsBowing, setCompanionsBowing] = useState(false);
+  const [haloActive, setHaloActive] = useState(false);
+  const [raysActive, setRaysActive] = useState(false);
+  const [pillarActive, setPillarActive] = useState(false);
+  const [toastText, setToastText] = useState<string | null>(null);
+  const [chantText, setChantText] = useState<string | null>(null);
+
+  const [isFortuneOpen, setIsFortuneOpen] = useState(false);
+  const [isMeritBoxOpen, setIsMeritBoxOpen] = useState(false);
+  const [isRanksModalOpen, setIsRanksModalOpen] = useState(false);
+  const [copiedStk, setCopiedStk] = useState(false);
+  const [latestHexagram, setLatestHexagram] = useState<IChingHexagram | null>(() =>
+    getSavedIChingHexagram()
+  );
+
+  const [lanterns, setLanterns] = useState<FloatingLantern[]>([]);
+  const [flyingLotuses, setFlyingLotuses] = useState<FlyingLotus[]>([]);
+  const [petals, setPetals] = useState<FallingPetal[]>([]);
+  const [smokePuffs, setSmokePuffs] = useState<SmokePuff[]>([]);
+
+  const [prayerAuthor, setPrayerAuthor] = useState(() => memberName?.trim() || 'Phật tử D25B');
+  const [prayerText, setPrayerText] = useState('');
+  const [prayerError, setPrayerError] = useState<string | null>(null);
+
+  const musicAudioRef = useRef<HTMLAudioElement | null>(null);
+  const devoteePosRef = useRef<{ x: number; y: number }>({
+    x: initialSeat.x,
+    y: initialSeat.y,
+  });
+  const currentSeatIdRef = useRef<string>(initialSeat.id);
+  const isBusyRef = useRef<boolean>(false);
+  const mountedRef = useRef(true);
+  const timeoutsRef = useRef<number[]>([]);
+  const intervalsRef = useRef<number[]>([]);
+  const syncedUidRef = useRef<string | null>(null);
+  const isHydratingRemoteRef = useRef<boolean>(false);
+  const progressRef = useRef<TempleProgressState>(progress);
+
+  useEffect(() => {
+    progressRef.current = progress;
+  }, [progress]);
+
+  useEffect(() => {
+    currentSeatIdRef.current = currentSeatId;
+  }, [currentSeatId]);
+
+  useEffect(() => {
+    isBusyRef.current = isBusy;
+  }, [isBusy]);
+
+  const registerTimeout = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(fn, ms);
+    timeoutsRef.current.push(id);
+    return id;
+  }, []);
+
+  const sleep = useCallback(
+    (ms: number) =>
+      new Promise<void>((resolve) => {
+        registerTimeout(resolve, ms);
+      }),
+    [registerTimeout]
+  );
+
+  useEffect(() => {
+    if (memberName?.trim() && (prayerAuthor === 'Phật tử D25B' || !prayerAuthor.trim())) {
+      setPrayerAuthor(memberName.trim());
+    }
+  }, [memberName, prayerAuthor]);
+
+  // Hydrate and auto-sync temple progress for signed-in D25B members
+  useEffect(() => {
+    if (!isSignedIn || !memberUid) {
+      syncedUidRef.current = null;
+      return;
+    }
+    const cleanUid = memberUid.trim();
+    if (!cleanUid || syncedUidRef.current === cleanUid) return;
+
+    let active = true;
+    isHydratingRemoteRef.current = true;
+    void fetchMemberTempleProgress(cleanUid).then((remote) => {
+      if (!active || !mountedRef.current) return;
+      let prevUid: string | null = null;
+      try {
+        prevUid = localStorage.getItem(LAST_MEMBER_UID_KEY);
+        localStorage.setItem(LAST_MEMBER_UID_KEY, cleanUid);
+      } catch {
+        // ignore storage errors
+      }
+
+      const currentLocal = progressRef.current;
+      if (remote) {
+        const sameUser = !prevUid || prevUid === cleanUid;
+        const merged = mergeTempleProgress(remote, currentLocal, sameUser);
+        setProgress(merged);
+        saveTempleState(merged);
+        if (sameUser && JSON.stringify(merged) !== JSON.stringify(remote)) {
+          void saveMemberTempleProgress(cleanUid, merged);
+        }
+      } else {
+        void saveMemberTempleProgress(cleanUid, currentLocal);
+      }
+
+      syncedUidRef.current = cleanUid;
+      isHydratingRemoteRef.current = false;
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [isSignedIn, memberUid]);
+
+  useEffect(() => {
+    saveTempleState(progress);
+    if (!isSignedIn || !memberUid) return;
+    const cleanUid = memberUid.trim();
+    if (!cleanUid || isHydratingRemoteRef.current || syncedUidRef.current !== cleanUid) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void saveMemberTempleProgress(cleanUid, progress);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [progress, isSignedIn, memberUid]);
+
+  const currentRank = useMemo(
+    () => getTempleRank(progress.meritPoints, isSignedIn),
+    [progress.meritPoints, isSignedIn]
+  );
+
+  const canGrandCeremony = currentRank.level >= 6;
+
+  const rawMeritRank = useMemo(
+    () => getRawMeritRank(progress.meritPoints),
+    [progress.meritPoints]
+  );
+
+  const nextRank = useMemo(
+    () => getNextTempleRank(progress.meritPoints, isSignedIn),
+    [progress.meritPoints, isSignedIn]
+  );
+
+  const loginGateBlocked = !isSignedIn && rawMeritRank.requiresLogin;
+
+  const effectiveDharmaName = useMemo(() => {
+    const custom = progress.dharmaName.trim();
+    if (custom) return custom.slice(0, 28);
+    if (memberName?.trim()) return memberName.trim().slice(0, 28);
+    if (prayerAuthor.trim() && prayerAuthor.trim() !== 'Phật tử D25B') {
+      return prayerAuthor.trim().slice(0, 28);
+    }
+    return currentRank.label;
+  }, [progress.dharmaName, memberName, prayerAuthor, currentRank.label]);
+
+  // Automatic machine IP detection & multi-user seat assignment + heartbeat
+  useEffect(() => {
+    let active = true;
+    let firstJoin = true;
+
+    const syncPresence = async () => {
+      const res = await joinTemplePresence({
+        clientId,
+        displayName: effectiveDharmaName,
+        isSignedIn,
+        requestedSeatId: firstJoin ? getSavedTempleSeatId() : currentSeatIdRef.current,
+        robe: currentRank.robe,
+        hair: 'monk',
+        haloTier: currentRank.haloTier,
+        nameTheme: currentRank.nameTheme,
+      });
+      if (!active || !mountedRef.current) return;
+
+      setClientIp(res.ip);
+      setOccupants(res.occupants);
+
+      if (res.assignedSeatId && res.assignedSeatId !== currentSeatIdRef.current) {
+        setCurrentSeatId(res.assignedSeatId);
+        currentSeatIdRef.current = res.assignedSeatId;
+        if (!isBusyRef.current) {
+          const seat = getSeatById(res.assignedSeatId);
+          devoteePosRef.current = { x: seat.x, y: seat.y };
+          setDevotee((prev) => ({
+            ...prev,
+            x: seat.x,
+            y: seat.y,
+            pose: 'sit',
+            facing: 'up',
+            onCenserMat: false,
+          }));
+        }
+      }
+      firstJoin = false;
+    };
+
+    void syncPresence();
+    const hb = window.setInterval(() => {
+      void syncPresence();
+    }, 4500);
+
+    const handleBeforeUnload = () => {
+      leaveTemplePresence(clientId);
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      active = false;
+      window.clearInterval(hb);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      leaveTemplePresence(clientId);
+    };
+  }, [
+    clientId,
+    isSignedIn,
+    effectiveDharmaName,
+    currentRank.robe,
+    currentRank.haloTier,
+    currentRank.nameTheme,
+  ]);
+
+  // Background meditative music lifecycle
+  useEffect(() => {
+    if (musicAudioRef.current) {
+      musicAudioRef.current.pause();
+      musicAudioRef.current.src = '';
+      musicAudioRef.current = null;
+    }
+
+    if (activeTrackId === 'none') return;
+
+    const track = TEMPLE_ASSETS.music.find((m) => m.id === activeTrackId);
+    if (!track) return;
+
+    const audio = new Audio(track.src);
+    audio.loop = true;
+    audio.volume = 0.28;
+    musicAudioRef.current = audio;
+    void audio.play().catch(() => {
+      // Safe fallback on browser autoplay block
+    });
+
+    return () => {
+      audio.pause();
+      audio.src = '';
+    };
+  }, [activeTrackId]);
+
+  // Ambient incense smoke loop
+  useEffect(() => {
+    const spawnAmbientSmoke = () => {
+      const id = `amb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      setSmokePuffs((prev) => [
+        ...prev.slice(-14),
+        {
+          id,
+          dx: (Math.random() - 0.5) * 26,
+          sizePx: 18 + Math.random() * 14,
+          delayMs: 0,
+        },
+      ]);
+      registerTimeout(() => {
+        if (!mountedRef.current) return;
+        setSmokePuffs((prev) => prev.filter((p) => p.id !== id));
+      }, 3500);
+    };
+
+    spawnAmbientSmoke();
+    const intervalId = window.setInterval(spawnAmbientSmoke, 1100);
+    intervalsRef.current.push(intervalId);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [registerTimeout]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      timeoutsRef.current.forEach((id) => window.clearTimeout(id));
+      intervalsRef.current.forEach((id) => window.clearInterval(id));
+      if (musicAudioRef.current) {
+        musicAudioRef.current.pause();
+        musicAudioRef.current.src = '';
+      }
+    };
+  }, []);
+
+  const playSfx = useCallback(
+    (key: SfxKey, volume = 0.65) => {
+      if (!sfxEnabled) return;
+      try {
+        const audio = new Audio(TEMPLE_ASSETS.sfx[key]);
+        audio.volume = Math.max(0, Math.min(1, volume));
+        void audio.play().catch(() => {
+          // Ignore sound blocked before interaction
+        });
+      } catch {
+        // Ignore audio errors
+      }
+    },
+    [sfxEnabled]
+  );
+
+  const showToast = useCallback(
+    (msg: string, ms = 3400) => {
+      setToastText(msg);
+      registerTimeout(() => {
+        if (mountedRef.current) {
+          setToastText((curr) => (curr === msg ? null : curr));
+        }
+      }, ms);
+    },
+    [registerTimeout]
+  );
+
+  const burstSmoke = useCallback(
+    (count = 8) => {
+      const created: SmokePuff[] = Array.from({ length: count }, (_, idx) => ({
+        id: `smoke-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+        dx: (Math.random() - 0.5) * 38,
+        sizePx: 22 + Math.random() * 18,
+        delayMs: idx * 140,
+      }));
+      setSmokePuffs((prev) => [...prev.slice(-18), ...created]);
+      registerTimeout(() => {
+        if (!mountedRef.current) return;
+        const ids = new Set(created.map((c) => c.id));
+        setSmokePuffs((prev) => prev.filter((p) => !ids.has(p.id)));
+      }, 4200);
+    },
+    [registerTimeout]
+  );
+
+  const launchPetals = useCallback(
+    (count = 18) => {
+      const created: FallingPetal[] = Array.from({ length: count }, (_, idx) => ({
+        id: `petal-${Date.now()}-${idx}`,
+        leftPct: 12 + Math.random() * 76,
+        delayMs: Math.round(Math.random() * 1600),
+        dx: Math.round((Math.random() - 0.5) * 90),
+        sizePx: Math.round(14 + Math.random() * 12),
+      }));
+      setPetals((prev) => [...prev.slice(-24), ...created]);
+      registerTimeout(() => {
+        if (!mountedRef.current) return;
+        const ids = new Set(created.map((p) => p.id));
+        setPetals((prev) => prev.filter((p) => !ids.has(p.id)));
+      }, 6400);
+    },
+    [registerTimeout]
+  );
+
+  const launchLotuses = useCallback(
+    (count = 4, originX: number, originY: number) => {
+      const created: FlyingLotus[] = Array.from({ length: count }, (_, idx) => ({
+        id: `lotus-${Date.now()}-${idx}`,
+        x: originX + (Math.random() - 0.5) * 76,
+        y: originY,
+        delayMs: idx * 240,
+      }));
+      setFlyingLotuses((prev) => [...prev.slice(-10), ...created]);
+      registerTimeout(() => {
+        if (!mountedRef.current) return;
+        const ids = new Set(created.map((l) => l.id));
+        setFlyingLotuses((prev) => prev.filter((l) => !ids.has(l.id)));
+      }, 3600);
+    },
+    [registerTimeout]
+  );
+
+  // Stand up & walk smoothly (NO lotus under feet when standing/walking)
+  const walkDevotee = useCallback(
+    async (toX: number, toY: number, direction: 'up' | 'down', steps = 9) => {
+      const startX: number = devoteePosRef.current.x;
+      const startY: number = devoteePosRef.current.y;
+
+      setDevotee((prev) => ({
+        ...prev,
+        pose: 'stand',
+        facing: direction,
+        onCenserMat: false,
+      }));
+      await sleep(100);
+
+      for (let i = 1; i <= steps; i++) {
+        if (!mountedRef.current) return;
+        const t = i / steps;
+        const nextX = startX + (toX - startX) * t;
+        const nextY = startY + (toY - startY) * t;
+        devoteePosRef.current = { x: nextX, y: nextY };
+        setDevotee((prev) => ({
+          ...prev,
+          x: nextX,
+          y: nextY,
+          pose: 'walk',
+          facing: direction,
+          walkStep: i,
+          onCenserMat: false,
+        }));
+        await sleep(80);
+      }
+
+      devoteePosRef.current = { x: toX, y: toY };
+    },
+    [sleep]
+  );
+
+  // Prostration cycle (onCenserMat=true means bowing straight on red rug WITHOUT lotus)
+  const performBowSequence = useCallback(
+    async (times: number, withWoodenFish = true, onCenserMat = false) => {
+      const steps: { pose: ChibiPose; duration: number; hit?: boolean }[] = [
+        { pose: 'sit', duration: 130 },
+        { pose: 'bowRaise', duration: 230 },
+        { pose: 'bowMid', duration: 175 },
+        { pose: 'bowDeep', duration: 350, hit: true },
+        { pose: 'bowMid', duration: 185 },
+        { pose: 'sit', duration: 210 },
+      ];
+
+      for (let round = 0; round < times; round++) {
+        for (const step of steps) {
+          if (!mountedRef.current) return;
+          if (step.hit && withWoodenFish) {
+            playSfx('mo', 0.62);
+          }
+          setDevotee((prev) => ({
+            ...prev,
+            pose: step.pose,
+            facing: 'up',
+            aura: true,
+            onCenserMat,
+          }));
+          await sleep(step.duration);
+        }
+      }
+    },
+    [playSfx, sleep]
+  );
+
+  // Click any empty brown cushion to change seats freely
+  const handleSelectSeat = async (seat: TempleSeat) => {
+    if (isBusy) return;
+    if (seat.id === currentSeatId) return;
+
+    const occupiedByOther = occupants.some(
+      (occ) => occ.seatId === seat.id && occ.clientId !== clientId
+    );
+    if (occupiedByOther) {
+      showToast('🪑 Đệm ngồi này đang có Phật tử khác ngồi. Vui lòng chọn đệm trống.');
+      return;
+    }
+
+    setIsBusy(true);
+    try {
+      const moveRes = await changeTempleSeat({
+        clientId,
+        seatId: seat.id,
+        displayName: effectiveDharmaName,
+        isSignedIn,
+        robe: currentRank.robe,
+        hair: 'monk',
+        haloTier: currentRank.haloTier,
+        nameTheme: currentRank.nameTheme,
+      });
+
+      if (!mountedRef.current) return;
+
+      if (!moveRes.ok) {
+        if (moveRes.occupants) setOccupants(moveRes.occupants);
+        showToast(moveRes.error || 'Chỗ ngồi vừa được người khác chọn.');
+        return;
+      }
+
+      if (moveRes.occupants) setOccupants(moveRes.occupants);
+      setCurrentSeatId(seat.id);
+      currentSeatIdRef.current = seat.id;
+
+      const direction = seat.y < devoteePosRef.current.y ? 'up' : 'down';
+      await walkDevotee(seat.x, seat.y, direction, 8);
+      if (!mountedRef.current) return;
+
+      setDevotee({
+        x: seat.x,
+        y: seat.y,
+        pose: 'sit',
+        facing: 'up',
+        walkStep: 0,
+        xamStep: 0,
+        aura: false,
+        onCenserMat: false,
+      });
+      showToast(`🪑 Đã chuyển sang ${seat.label}`);
+    } finally {
+      if (mountedRef.current) setIsBusy(false);
+    }
+  };
+
+  // Action 1: Lạy Phật (3 lạy) — walks up to censer WITHOUT lotus underneath!
+  const handleBowBuddha = async () => {
+    if (isBusy) return;
+    setIsBusy(true);
+    const seat = getSeatById(currentSeatIdRef.current);
+    try {
+      await walkDevotee(TEMPLE_POINTS.bow.x, TEMPLE_POINTS.bow.y, 'up', 7);
+      playSfx('chuong', 0.6);
+      setDevotee((prev) => ({
+        ...prev,
+        pose: 'sit',
+        facing: 'up',
+        aura: true,
+        onCenserMat: true,
+        label: 'Thành tâm lễ Phật',
+      }));
+      await performBowSequence(3, true, true);
+      if (!mountedRef.current) return;
+
+      setProgress((prev) => ({
+        ...prev,
+        bows: prev.bows + 3,
+        meritPoints: prev.meritPoints + 3,
+      }));
+      showToast('🙏 Nam mô A Di Đà Phật · Đã thành tâm lạy 3 lạy');
+
+      await walkDevotee(seat.x, seat.y, 'down', 7);
+      if (mountedRef.current) {
+        setDevotee({
+          x: seat.x,
+          y: seat.y,
+          pose: 'sit',
+          facing: 'up',
+          walkStep: 0,
+          xamStep: 0,
+          aura: false,
+          onCenserMat: false,
+        });
+      }
+    } finally {
+      if (mountedRef.current) setIsBusy(false);
+    }
+  };
+
+  // Action 2: Dâng hương (Đứng cầm nhang, không có đoá sen)
+  const handleOfferIncense = async () => {
+    if (isBusy) return;
+    setIsBusy(true);
+    const seat = getSeatById(currentSeatIdRef.current);
+    try {
+      await walkDevotee(TEMPLE_POINTS.offer.x, TEMPLE_POINTS.offer.y, 'up', 9);
+      if (!mountedRef.current) return;
+
+      setDevotee((prev) => ({
+        ...prev,
+        pose: 'stand',
+        facing: 'up',
+        aura: true,
+        onCenserMat: true,
+        label: 'Kính dâng hương',
+      }));
+      await sleep(220);
+
+      playSfx('chuong', 0.72);
+      setDevotee((prev) => ({ ...prev, pose: 'incensePrep', onCenserMat: true }));
+      await sleep(420);
+
+      setDevotee((prev) => ({ ...prev, pose: 'incenseOffer', onCenserMat: true }));
+      burstSmoke(10);
+      await sleep(580);
+
+      setDevotee((prev) => ({ ...prev, pose: 'incensePrep', onCenserMat: true }));
+      await sleep(320);
+
+      setDevotee((prev) => ({ ...prev, pose: 'stand', onCenserMat: true }));
+      await sleep(220);
+
+      if (!mountedRef.current) return;
+      setProgress((prev) => ({
+        ...prev,
+        incense: prev.incense + 1,
+        meritPoints: prev.meritPoints + 2,
+      }));
+      showToast('🕯️ Đã kính dâng nén hương thơm trước Tam Bảo');
+
+      await walkDevotee(seat.x, seat.y, 'down', 9);
+      if (mountedRef.current) {
+        setDevotee({
+          x: seat.x,
+          y: seat.y,
+          pose: 'sit',
+          facing: 'up',
+          walkStep: 0,
+          xamStep: 0,
+          aura: false,
+          onCenserMat: false,
+        });
+      }
+    } finally {
+      if (mountedRef.current) setIsBusy(false);
+    }
+  };
+
+  // Action 3: Dâng sen
+  const handleOfferLotus = async () => {
+    if (isBusy) return;
+    setIsBusy(true);
+    const seat = getSeatById(currentSeatIdRef.current);
+    try {
+      setPillarActive(true);
+      setHaloActive(true);
+      playSfx('sen', 0.72);
+      launchLotuses(5, seat.x, seat.y - 115);
+      launchPetals(16);
+      setDevotee((prev) => ({
+        ...prev,
+        pose: 'bowRaise',
+        facing: 'up',
+        aura: true,
+        onCenserMat: false,
+        label: 'Dâng đóa sen lành',
+      }));
+      await sleep(460);
+      await performBowSequence(1, false, false);
+      if (!mountedRef.current) return;
+
+      setProgress((prev) => ({
+        ...prev,
+        lotuses: prev.lotuses + 1,
+        meritPoints: prev.meritPoints + 5,
+      }));
+      showToast('🪷 Hoa sen thanh tịnh đã kính dâng lên Phật đài');
+      await sleep(850);
+      if (mountedRef.current) {
+        setPillarActive(false);
+        setHaloActive(false);
+        setDevotee((prev) => ({
+          ...prev,
+          pose: 'sit',
+          facing: 'up',
+          aura: false,
+          onCenserMat: false,
+          label: undefined,
+        }));
+      }
+    } finally {
+      if (mountedRef.current) setIsBusy(false);
+    }
+  };
+
+  // Action 4: Đại lễ cầu an — locked below Sa-di rank (level >= 6)
+  const handleGrandCeremony = async () => {
+    if (isBusy || !canGrandCeremony) return;
+    setIsBusy(true);
+    const seat = getSeatById(currentSeatIdRef.current);
+    try {
+      playSfx('chuongLon', 0.78);
+      setHaloActive(true);
+      setRaysActive(true);
+      setCompanionsBowing(true);
+      burstSmoke(12);
+      launchLotuses(7, TEMPLE_POINTS.bow.x, TEMPLE_POINTS.bow.y - 110);
+      launchPetals(28);
+      await walkDevotee(TEMPLE_POINTS.bow.x, TEMPLE_POINTS.bow.y, 'up', 7);
+      setDevotee((prev) => ({
+        ...prev,
+        pose: 'sit',
+        facing: 'up',
+        aura: true,
+        onCenserMat: true,
+        label: 'Đại lễ cầu an',
+      }));
+      await performBowSequence(3, true, true);
+      if (!mountedRef.current) return;
+
+      setProgress((prev) => ({
+        ...prev,
+        bows: prev.bows + 3,
+        grandCeremonies: prev.grandCeremonies + 1,
+        meritPoints: prev.meritPoints + 12,
+      }));
+      showToast('✨ Đại lễ cầu an · Nguyện phúc lành lan khắp muôn nơi', 4200);
+      await walkDevotee(seat.x, seat.y, 'down', 7);
+      if (mountedRef.current) {
+        setCompanionsBowing(false);
+        setHaloActive(false);
+        setRaysActive(false);
+        setDevotee({
+          x: seat.x,
+          y: seat.y,
+          pose: 'sit',
+          facing: 'up',
+          walkStep: 0,
+          xamStep: 0,
+          aura: false,
+          onCenserMat: false,
+        });
+      }
+    } finally {
+      if (mountedRef.current) setIsBusy(false);
+    }
+  };
+
+  // Utility: Gõ mõ tịnh tâm
+  const handleTapMo = () => {
+    playSfx('mo', 0.7);
+    setDevotee((prev) => ({
+      ...prev,
+      pose: 'bowRaise',
+      facing: 'up',
+      aura: true,
+      label: 'Nam mô A Di Đà Phật',
+    }));
+    setProgress((prev) => ({
+      ...prev,
+      meritPoints: prev.meritPoints + 1,
+    }));
+    registerTimeout(() => {
+      if (!mountedRef.current) return;
+      setDevotee((prev) => ({
+        ...prev,
+        pose: 'sit',
+        aura: false,
+        label: undefined,
+      }));
+    }, 600);
+  };
+
+  // Utility: Nghe Thời Kinh
+  const handlePlayChant = () => {
+    const nextVerse =
+      TEMPLE_CHANTS[Math.floor(Math.random() * TEMPLE_CHANTS.length)];
+    setChantText(nextVerse);
+    playSfx('chuong', 0.55);
+    let beats = 0;
+    const beatTimer = window.setInterval(() => {
+      if (!mountedRef.current || beats >= 6) {
+        window.clearInterval(beatTimer);
+        return;
+      }
+      beats += 1;
+      playSfx('mo', 0.42);
+    }, 1150);
+    intervalsRef.current.push(beatTimer);
+
+    registerTimeout(() => {
+      if (mountedRef.current) {
+        setChantText((curr) => (curr === nextVerse ? null : curr));
+      }
+    }, 9500);
+  };
+
+  // Animate temple character holding & shaking Kinh Dịch cylinder when Fortune Modal shakes
+  const handleFortuneShakeStart = useCallback(() => {
+    let step = 0;
+    setDevotee((prev) => ({
+      ...prev,
+      pose: 'xam',
+      facing: 'up',
+      xamStep: 0,
+      aura: true,
+      onCenserMat: false,
+      label: 'Đang xóc quẻ Kinh Dịch',
+    }));
+    const timer = window.setInterval(() => {
+      if (!mountedRef.current || step >= 8) {
+        window.clearInterval(timer);
+        return;
+      }
+      step += 1;
+      if (step % 2 === 1) playSfx('mo', 0.38);
+      setDevotee((prev) => ({
+        ...prev,
+        pose: 'xam',
+        xamStep: step,
+      }));
+    }, 180);
+    intervalsRef.current.push(timer);
+  }, [playSfx]);
+
+  const handleFortuneDrawn = useCallback(
+    (hex: IChingHexagram) => {
+      playSfx('chuong', 0.72);
+      setLatestHexagram(hex);
+      setProgress((prev) => ({
+        ...prev,
+        meritPoints: prev.meritPoints + 1,
+      }));
+      setDevotee((prev) => ({
+        ...prev,
+        pose: 'sit',
+        facing: 'up',
+        aura: false,
+        onCenserMat: false,
+        label: undefined,
+      }));
+      showToast(`🎋 Quẻ Kinh Dịch #${String(hex.number).padStart(2, '0')} · ${hex.name} (${hex.grade})`);
+    },
+    [playSfx, showToast]
+  );
+
+  // Prayer / Wish Lantern submission (+ automatic Mai Tree Lì Xì packaging when signed in)
+  const handleSendPrayer = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleanedWish = prayerText.trim();
+    const cleanedAuthor = prayerAuthor.trim() || 'Phật tử D25B';
+
+    if (cleanedWish.length < 4) {
+      setPrayerError('Vui lòng nhập lời cầu nguyện ngắn (ít nhất 4 ký tự).');
+      return;
+    }
+    setPrayerError(null);
+
+    const record: TempleWishRecord = {
+      id: `wish-${Date.now()}`,
+      author: cleanedAuthor.slice(0, 42),
+      wish: cleanedWish.slice(0, 120),
+      createdAt: new Date().toISOString(),
+      ritual: 'cau',
+    };
+
+    const lantern: FloatingLantern = {
+      id: record.id,
+      x: 540 + (Math.random() - 0.5) * 260,
+      y: TEMPLE_POINTS.bow.y - 60,
+      wish: record.wish,
+      author: record.author,
+    };
+
+    setLanterns((prev) => [...prev.slice(-5), lantern]);
+    registerTimeout(() => {
+      if (!mountedRef.current) return;
+      setLanterns((prev) => prev.filter((l) => l.id !== lantern.id));
+    }, 7400);
+
+    setProgress((prev) => ({
+      ...prev,
+      lanterns: prev.lanterns + 1,
+      meritPoints: prev.meritPoints + 3,
+      recentWishes: [record, ...prev.recentWishes].slice(0, 15),
+    }));
+
+    setPrayerText('');
+    playSfx('sen', 0.65);
+
+    if (isSignedIn && memberUid) {
+      const packaged = await packagePrayerToMaiTree({
+        author: record.author,
+        wish: record.wish,
+        memberUid,
+      });
+      if (mountedRef.current && packaged) {
+        showToast(
+          `🧧 Đã gói lời cầu nguyện của ${record.author} thành bao lì xì treo lên Cây Mai Trang chủ!`,
+          4400
+        );
+      } else if (mountedRef.current) {
+        showToast(`🏮 Đèn hoa đăng của ${record.author} đang bay lên trước Phật đài`);
+      }
+    } else {
+      showToast(`🏮 Đèn hoa đăng của ${record.author} đang bay lên trước Phật đài`);
+    }
+
+    if (!isBusy) {
+      setIsBusy(true);
+      await performBowSequence(1, false, false);
+      if (mountedRef.current) {
+        setDevotee((prev) => ({
+          ...prev,
+          pose: 'sit',
+          facing: 'up',
+          aura: false,
+          onCenserMat: false,
+        }));
+        setIsBusy(false);
+      }
+    }
+  };
+
+  const handleCopyStk = () => {
+    try {
+      void navigator.clipboard.writeText(MERIT_BANK_INFO.accountNumber);
+      setCopiedStk(true);
+      registerTimeout(() => {
+        if (mountedRef.current) setCopiedStk(false);
+      }, 2400);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const otherOccupants = useMemo(
+    () => occupants.filter((o) => o.clientId !== clientId),
+    [occupants, clientId]
+  );
+
+  const currentSeat = useMemo(() => getSeatById(currentSeatId), [currentSeatId]);
+
+  const devoteeScale = getPerspectiveScale(devotee.y);
+  const devoteeWidthPct = (142 / TEMPLE_STAGE_WIDTH) * 100 * devoteeScale;
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-8">
+      {/* Header Bar */}
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-amber-400/35">
+        <div className="flex items-start gap-4">
+          <img
+            src={TEMPLE_ASSETS.avatarText}
+            alt="Biểu tượng An Lạc Tự"
+            referrerPolicy="no-referrer"
+            className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-cover border-2 border-amber-400/70 shrink-0 shadow-[0_0_24px_rgba(251,191,36,0.28)]"
+          />
+          <div>
+            <p className="text-xs uppercase tracking-widest text-amber-300 font-semibold">
+              An Lạc Tự · Không gian Chùa Ảo D25B
+            </p>
+            <h1 className="mt-1 font-heading text-2xl sm:text-4xl font-bold text-slate-50">
+              Đi chùa online — Lạy Phật &amp; Cầu nguyện
+            </h1>
+          </div>
+        </div>
+
+        {/* Audio Quick Toggles */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setSfxEnabled((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              sfxEnabled
+                ? 'bg-[#2A100A] border-amber-400/60 text-amber-200 hover:bg-[#3A170E]'
+                : 'bg-[#0E1525] border-slate-700 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {sfxEnabled ? (
+              <Volume2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>{sfxEnabled ? 'Chuông mõ: Bật' : 'Chuông mõ: Tắt'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setActiveTrackId((prev) =>
+                prev === 'none' ? 'music1' : prev === 'music1' ? 'music2' : 'none'
+              )
+            }
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              activeTrackId !== 'none'
+                ? 'bg-amber-500/15 border-amber-400 text-amber-200'
+                : 'bg-[#0E1525] border-slate-700 text-slate-300 hover:border-amber-400/50 hover:text-amber-200'
+            }`}
+          >
+            <Music className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+            <span>
+              {activeTrackId === 'none'
+                ? 'Bật nhạc thiền'
+                : activeTrackId === 'music1'
+                  ? 'Nhạc: Thiền trà'
+                  : 'Nhạc: Chuông chiều'}
+            </span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main 2-Column Sanctuary Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+        {/* LEFT COLUMN: Visual Interactive Sanctuary Stage + IP Seating Strip */}
+        <section
+          aria-label="Chánh điện An Lạc Tự"
+          className="lg:col-span-6 w-full flex flex-col items-center gap-3"
+        >
+          <div className="relative w-full max-w-[540px] aspect-[1080/1480] rounded-xl overflow-hidden border-2 border-amber-400/65 bg-[#200805] shadow-[0_24px_60px_-18px_rgba(245,158,11,0.35)] select-none">
+            {/* Sanctuary Background */}
+            <img
+              src={TEMPLE_ASSETS.bg}
+              alt="Chánh điện An Lạc Tự với tượng Phật vàng trang nghiêm"
+              referrerPolicy="no-referrer"
+              className="absolute inset-x-0 top-0 w-full h-auto max-w-none pointer-events-none"
+            />
+
+            {/* Top HUD Overlay */}
+            <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start justify-between gap-2">
+              <div className="px-3 py-2 rounded-md bg-gradient-to-b from-[#7D1610]/95 to-[#440905]/95 border border-amber-400/80 shadow-lg">
+                <p className="font-heading text-xs sm:text-sm font-bold tracking-wider text-amber-200 uppercase">
+                  An Lạc Tự
+                </p>
+                <p className="text-[10px] sm:text-[11px] italic text-amber-100/90">
+                  Tâm an · vạn sự lành
+                </p>
+              </div>
+
+              <div className="px-3 py-2 rounded-md bg-[#2A0B06]/88 border border-amber-400/65 text-right shadow-lg backdrop-blur-xs">
+                <p className="text-[11px] sm:text-xs font-semibold text-amber-200 tabular-nums">
+                  {progress.bows} lạy · {progress.incense} hương · {progress.lanterns} đèn
+                </p>
+                <p className="text-[10px] sm:text-[11px] text-amber-100/90 tabular-nums">
+                  Phẩm trật: {currentRank.label} ({progress.meritPoints} công đức)
+                </p>
+              </div>
+            </div>
+
+            {/* Grand Ceremony Sunrays & Halo around Buddha Focus */}
+            {raysActive && (
+              <img
+                src={TEMPLE_ASSETS.fx.rays}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                style={{
+                  left: `${(TEMPLE_POINTS.focus.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                  top: '0%',
+                  width: '74%',
+                }}
+                className="pointer-events-none absolute z-[3] h-auto temple-rays-aura"
+              />
+            )}
+
+            {haloActive && (
+              <img
+                src={TEMPLE_ASSETS.fx.halo}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                style={{
+                  left: `${(TEMPLE_POINTS.focus.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                  top: `${(TEMPLE_POINTS.focus.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                  width: '62%',
+                }}
+                className="pointer-events-none absolute z-[4] aspect-square object-contain temple-halo-aura"
+              />
+            )}
+
+            {/* Altar Candle Glows */}
+            {ALTAR_GLOWS.map((g, idx) => (
+              <span
+                key={idx}
+                aria-hidden="true"
+                style={{
+                  left: `${(g.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                  top: `${(g.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                  width: '4.5%',
+                  height: '3.2%',
+                }}
+                className="pointer-events-none absolute z-[5] rounded-full bg-[radial-gradient(circle,rgba(255,244,190,0.95)_0%,rgba(255,180,60,0.5)_50%,transparent_75%)] temple-candle-glow"
+              />
+            ))}
+
+            {/* Incense Censer Rising Smoke */}
+            <div
+              aria-hidden="true"
+              style={{
+                left: `${(TEMPLE_POINTS.censerMouth.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                top: `${(TEMPLE_POINTS.censerMouth.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+              }}
+              className="pointer-events-none absolute z-[12]"
+            >
+              {smokePuffs.map((puff) => (
+                <span
+                  key={puff.id}
+                  style={
+                    {
+                      width: `${puff.sizePx}px`,
+                      height: `${puff.sizePx}px`,
+                      marginLeft: `-${puff.sizePx / 2}px`,
+                      marginTop: `-${puff.sizePx / 2}px`,
+                      animationDelay: `${puff.delayMs}ms`,
+                      '--smoke-dx': `${puff.dx}px`,
+                    } as React.CSSProperties
+                  }
+                  className="absolute rounded-full bg-[radial-gradient(circle,rgba(255,248,230,0.55)_0%,rgba(235,220,195,0.2)_55%,transparent_75%)] blur-[2px] temple-smoke-puff"
+                />
+              ))}
+            </div>
+
+            {/* Ambient Temple Companions on Back Sanctuary Cushions */}
+            {AMBIENT_COMPANIONS.map((comp) => {
+              const s = getPerspectiveScale(comp.y);
+              const wPct = (92 / TEMPLE_STAGE_WIDTH) * 100 * s * comp.scale;
+              return (
+                <div
+                  key={comp.id}
+                  style={{
+                    left: `${(comp.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                    top: `${(comp.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                    width: `${wPct}%`,
+                    transform: 'translate(-50%, -100%)',
+                  }}
+                  className="pointer-events-none absolute z-[6]"
+                >
+                  <div className="absolute -top-4 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
+                    <DharmaNameplate
+                      name={comp.label}
+                      theme={comp.nameTheme}
+                      className="scale-90 origin-bottom"
+                    />
+                  </div>
+                  <TempleChibiCharacter
+                    pose={companionsBowing ? 'bowDeep' : 'sit'}
+                    robe={comp.robe}
+                    hair={comp.hair}
+                    haloTier={comp.haloTier}
+                    seatBase="cushion"
+                    className="w-full h-auto block"
+                  />
+                </div>
+              );
+            })}
+
+            {/* Interactive Perspective Brown Floor Cushions ("Đệm ngồi màu đà", avoiding pillars & red carpet) */}
+            {TEMPLE_SEATS.map((seat) => {
+              const s = getPerspectiveScale(seat.y);
+              const cushionWidthPct = (114 / TEMPLE_STAGE_WIDTH) * 100 * s;
+              const isMine = seat.id === currentSeatId;
+              const occupant = otherOccupants.find((o) => o.seatId === seat.id);
+              const disabled = isBusy || Boolean(occupant);
+
+              return (
+                <button
+                  key={seat.id}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => void handleSelectSeat(seat)}
+                  title={
+                    occupant
+                      ? `${occupant.displayName} (IP ${occupant.maskedIp}) đang ngồi ở đây`
+                      : isMine
+                        ? `${seat.label} · Vị trí hiện tại của bạn`
+                        : `Nhấn để ngồi vào ${seat.label}`
+                  }
+                  style={{
+                    left: `${(seat.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                    top: `${(seat.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                    width: `${cushionWidthPct}%`,
+                    transform: 'translate(-50%, -78%)',
+                  }}
+                  className={`group absolute z-[7] transition-transform duration-150 focus:outline-none ${
+                    occupant
+                      ? 'cursor-not-allowed'
+                      : isMine
+                        ? 'cursor-default'
+                        : 'cursor-pointer hover:scale-110 focus-visible:ring-2 focus-visible:ring-amber-300 rounded-md'
+                  }`}
+                >
+                  <BrownFloorCushion2D
+                    highlighted={isMine}
+                    className="w-full h-auto block group-hover:brightness-110 transition-all"
+                  />
+                </button>
+              );
+            })}
+
+            {/* Other Simultaneous Online Visitors Seated on Their Assigned Brown Cushions */}
+            {otherOccupants.map((occ) => {
+              const seat = getSeatById(occ.seatId);
+              const s = getPerspectiveScale(seat.y);
+              const wPct = (128 / TEMPLE_STAGE_WIDTH) * 100 * s;
+              const robeVariant = isValidRobe(occ.robe) ? occ.robe : 'khachVangLai';
+              const hairStyle = isValidHair(occ.hair) ? occ.hair : 'monk';
+              const occHaloTier = isValidHaloTier(occ.haloTier) ? occ.haloTier : 'none';
+              const occTheme = isValidNameTheme(occ.nameTheme) ? occ.nameTheme : 'default';
+              return (
+                <div
+                  key={occ.clientId}
+                  style={{
+                    left: `${(seat.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                    top: `${(seat.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                    width: `${wPct}%`,
+                    transform: 'translate(-50%, -100%)',
+                  }}
+                  className="pointer-events-none absolute z-[11] group"
+                >
+                  <div className="absolute -top-4 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
+                    <DharmaNameplate name={occ.displayName} theme={occTheme} />
+                  </div>
+                  <TempleChibiCharacter
+                    pose={companionsBowing ? 'bowDeep' : 'sit'}
+                    robe={robeVariant}
+                    hair={hairStyle}
+                    haloTier={occHaloTier}
+                    seatBase="none"
+                    className="w-full h-auto block drop-shadow-[0_4px_8px_rgba(0,0,0,0.45)]"
+                  />
+                </div>
+              );
+            })}
+
+            {/* Interactive Thùng Công Đức Wooden Merit Box Fixture on Right Sanctuary Floor */}
+            <button
+              type="button"
+              onClick={() => setIsMeritBoxOpen(true)}
+              title="Mở Thùng Công Đức (Quét QR gieo duyên)"
+              aria-label="Mở Thùng Công Đức"
+              className="group absolute bottom-4 right-3 z-[20] flex flex-col items-center gap-0.5 px-2.5 py-2 rounded-xl border border-amber-400/75 bg-gradient-to-b from-[#6C140C]/95 to-[#3D0906]/95 hover:from-[#861910] hover:to-[#4B0C08] shadow-[0_10px_24px_rgba(0,0,0,0.75)] transition-transform hover:-translate-y-0.5 cursor-pointer"
+            >
+              <Coins className="w-5 h-5 text-amber-300 group-hover:scale-110 transition-transform" />
+              <span className="text-[10px] font-bold tracking-wide text-amber-200 whitespace-nowrap">
+                Thùng Công Đức
+              </span>
+            </button>
+
+            {/* Golden Light Pillar FX over Devotee */}
+            {pillarActive && (
+              <div
+                aria-hidden="true"
+                style={{
+                  left: `${(devotee.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                  bottom: `${100 - (devotee.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                  width: '18%',
+                  height: '58%',
+                }}
+                className="pointer-events-none absolute z-[9] bg-gradient-to-t from-amber-300/45 via-amber-200/20 to-transparent blur-xs temple-pillar-fx"
+              />
+            )}
+
+            {/* User's 2D Chibi Devotee Character (Pink Lotus at seat, NO lotus when walking/standing/bowing before censer) */}
+            <div
+              style={{
+                left: `${(devotee.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                top: `${(devotee.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                width: `${devoteeWidthPct}%`,
+                transform: 'translate(-50%, -100%)',
+              }}
+              className="pointer-events-none absolute z-[14]"
+            >
+              {devotee.aura && (
+                <img
+                  src={TEMPLE_ASSETS.fx.sparkle}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="absolute -inset-3 w-[calc(100%+24px)] h-[calc(100%+24px)] object-contain opacity-85 animate-pulse"
+                />
+              )}
+
+              <div className="absolute -top-6 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-0.5 pointer-events-none">
+                {devotee.label && (
+                  <span className="px-2 py-0.5 rounded bg-[#2B0A05]/90 border border-amber-400/70 text-[9px] font-semibold text-amber-200 whitespace-nowrap shadow">
+                    {devotee.label}
+                  </span>
+                )}
+                <DharmaNameplate
+                  name={effectiveDharmaName}
+                  theme={currentRank.nameTheme}
+                  rankLabel={currentRank.label}
+                />
+              </div>
+
+              <TempleChibiCharacter
+                pose={devotee.pose}
+                facing={devotee.facing}
+                walkStep={devotee.walkStep}
+                xamStep={devotee.xamStep}
+                robe={currentRank.robe}
+                hair="monk"
+                haloTier={currentRank.haloTier}
+                seatBase={devotee.onCenserMat ? 'none' : 'lotus'}
+                showHalo={devotee.aura}
+                showMarker
+                className="w-full h-auto block drop-shadow-[0_6px_12px_rgba(0,0,0,0.55)]"
+              />
+            </div>
+
+            {/* Flying Offered Lotus Blossoms */}
+            {flyingLotuses.map((lotus) => (
+              <img
+                key={lotus.id}
+                src={TEMPLE_ASSETS.fx.lotus}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                style={{
+                  left: `${(lotus.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                  top: `${(lotus.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                  width: '8.5%',
+                  animationDelay: `${lotus.delayMs}ms`,
+                }}
+                className="pointer-events-none absolute z-[16] h-auto temple-lotus-fly drop-shadow-[0_0_12px_rgba(251,191,36,0.9)]"
+              />
+            ))}
+
+            {/* Falling Lotus Petals */}
+            {petals.map((petal) => (
+              <img
+                key={petal.id}
+                src={TEMPLE_ASSETS.fx.petal}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                style={
+                  {
+                    left: `${petal.leftPct}%`,
+                    top: '-6%',
+                    width: `${petal.sizePx}px`,
+                    animationDelay: `${petal.delayMs}ms`,
+                    '--petal-dx': `${petal.dx}px`,
+                  } as React.CSSProperties
+                }
+                className="pointer-events-none absolute z-[17] h-auto temple-petal-fall"
+              />
+            ))}
+
+            {/* Rising Wish Lanterns */}
+            {lanterns.map((lantern) => (
+              <div
+                key={lantern.id}
+                style={{
+                  left: `${Math.max(22, Math.min(78, (lantern.x / TEMPLE_STAGE_WIDTH) * 100))}%`,
+                  top: `${(lantern.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                }}
+                className="pointer-events-none absolute z-[18] w-44 text-center temple-lantern-rise"
+              >
+                <div className="relative w-11 h-9 mx-auto">
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-1/2 -top-2.5 w-2.5 h-4 -translate-x-1/2 rounded-full bg-amber-300 blur-[1px]"
+                  />
+                  <img
+                    src={TEMPLE_ASSETS.fx.lotus}
+                    alt="Đèn hoa đăng"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-contain drop-shadow-[0_0_14px_rgba(251,191,36,0.95)]"
+                  />
+                </div>
+                <p className="mt-1 px-2 py-0.5 rounded bg-[#2B0905]/85 border border-amber-400/50 text-[11px] leading-snug italic text-amber-100 shadow-lg line-clamp-2">
+                  &ldquo;{lantern.wish}&rdquo;
+                </p>
+                <p className="text-[10px] font-semibold text-amber-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
+                  — {lantern.author}
+                </p>
+              </div>
+            ))}
+
+            {/* Chanting Scroll Overlay (Thời Kinh) */}
+            {chantText && (
+              <div className="absolute inset-x-5 top-1/2 -translate-y-1/2 z-[22] rounded-md bg-gradient-to-b from-[#F8EED6] to-[#E6D1A3] text-[#4F1007] border-2 border-[#7D1610] px-5 py-4 shadow-2xl text-center">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="text-[10px] uppercase tracking-[0.25em] font-bold text-[#7D1610]">
+                    Thời Kinh
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setChantText(null)}
+                    className="text-[11px] font-semibold text-[#7D1610] hover:underline cursor-pointer"
+                  >
+                    Đóng
+                  </button>
+                </div>
+                <p className="text-xs sm:text-sm italic leading-relaxed font-medium">
+                  {chantText}
+                </p>
+              </div>
+            )}
+
+            {/* Bottom Stage Blessing Toast */}
+            {toastText && (
+              <div className="pointer-events-none absolute inset-x-4 bottom-4 z-[21] flex justify-center">
+                <div className="px-3.5 py-2 rounded-lg bg-[#2B0905]/92 border border-amber-400/75 text-xs sm:text-sm font-medium text-amber-100 text-center shadow-xl">
+                  {toastText}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Interactive IP & Seat Assignment Bar */}
+          <div className="w-full max-w-[540px] rounded-xl border border-amber-400/30 bg-[#140C10] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="space-y-0.5 min-w-0">
+              <p className="text-amber-200 font-medium truncate">
+                {currentSeat.label} · IP máy:{' '}
+                <span className="font-mono text-amber-300">{clientIp}</span>
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Nhấn trực tiếp vào bất kỳ đệm ngồi màu đà nào còn trống trong điện để đổi chỗ.
+              </p>
+            </div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums text-amber-200 shrink-0 whitespace-nowrap">
+              <Users className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>{Math.max(1, occupants.length)} người trong điện</span>
+            </div>
+          </div>
+        </section>
+
+        {/* RIGHT COLUMN: Controls, Prayer Form & Devotee Log */}
+        <section className="lg:col-span-6 space-y-6">
+          {/* Card 1: Phẩm trật Công đức, Pháp danh & Hành lễ trước Tam Bảo */}
+          <div className="rounded-xl border border-amber-400/35 bg-gradient-to-b from-[#1B0D12] to-[#0D1320] p-5 sm:p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b border-amber-400/20">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-heading text-lg sm:text-xl font-bold text-slate-50">
+                    Hành lễ trước Tam Bảo
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setIsRanksModalOpen(true)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-400/45 bg-amber-400/10 hover:bg-amber-400/20 text-[11px] font-semibold text-amber-200 whitespace-nowrap cursor-pointer transition-colors"
+                  >
+                    <Award className="w-3 h-3 shrink-0" />
+                    <span>Bảng 9 phẩm trật</span>
+                  </button>
+                </div>
+                <p className="text-xs text-slate-300">
+                  Cấp bậc:{' '}
+                  <strong className="text-amber-200">
+                    {currentRank.level}. {currentRank.label}
+                  </strong>{' '}
+                  · {currentRank.robeNote}
+                </p>
+                {nextRank && (
+                  <p className="text-[11px] text-slate-400 font-mono tabular-nums">
+                    Mục tiêu kế tiếp: {nextRank.label} (từ {nextRank.minScore.toLocaleString('vi-VN')} công đức
+                    {nextRank.requiresLogin && !isSignedIn ? ' · Cần đăng nhập' : ''})
+                  </p>
+                )}
+              </div>
+              <div className="text-left sm:text-right shrink-0">
+                <span className="text-xs font-mono tabular-nums text-amber-300 font-bold">
+                  {progress.meritPoints.toLocaleString('vi-VN')} công đức
+                </span>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Hành lễ, cầu nguyện &amp; công đức
+                </p>
+              </div>
+            </div>
+
+            {loginGateBlocked && (
+              <div className="rounded-lg border border-amber-400/45 bg-[#2A1113]/90 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                <p className="text-amber-100 leading-relaxed flex items-start gap-2">
+                  <Lock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                  <span>
+                    Điểm công đức đã đạt ngưỡng <strong className="text-amber-300">{rawMeritRank.label}</strong> ({rawMeritRank.rangeLabel}), nhưng cấp bậc từ <strong>Sa-di</strong> trở lên yêu cầu đăng nhập thành viên The D25B Times.
+                  </span>
+                </p>
+                {onOpenMemberModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenMemberModal}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/60 text-amber-200 font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  >
+                    <LogIn className="w-3.5 h-3.5 shrink-0" />
+                    <span>Đăng nhập mở khóa</span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Inline Dharma Name Editor ("Tên pháp danh nhỏ trên đầu của model") */}
+            <div className="rounded-lg border border-slate-800 bg-[#0B101D]/90 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex-1 min-w-0">
+                <label
+                  htmlFor="temple-dharma-name"
+                  className="block text-[11px] font-semibold text-amber-200 mb-1"
+                >
+                  Pháp danh hiển thị trên đầu nhân vật
+                </label>
+                <input
+                  id="temple-dharma-name"
+                  type="text"
+                  maxLength={28}
+                  value={progress.dharmaName}
+                  onChange={(e) =>
+                    setProgress((prev) => ({
+                      ...prev,
+                      dharmaName: e.target.value,
+                    }))
+                  }
+                  placeholder={memberName?.trim() || currentRank.label}
+                  className="w-full px-2.5 py-1.5 rounded-md border border-slate-700 bg-[#070B14] text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div className="shrink-0 flex flex-col items-start sm:items-end gap-1">
+                <span className="text-[10px] uppercase tracking-wider text-slate-400">
+                  Hiển thị hiện tại
+                </span>
+                <DharmaNameplate
+                  name={effectiveDharmaName}
+                  theme={currentRank.nameTheme}
+                  rankLabel={currentRank.label}
+                />
+              </div>
+            </div>
+
+            {/* Primary 4 Ritual Buttons */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void handleBowBuddha()}
+                className="flex items-center gap-3 px-4 py-3 rounded-xl border border-amber-400/45 bg-[#2A100D]/80 hover:bg-[#3A1611] hover:border-amber-300 disabled:opacity-55 text-left transition-colors cursor-pointer"
+              >
+                <img
+                  src={TEMPLE_ASSETS.fx.bell}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="w-9 h-9 object-contain shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-amber-100 whitespace-nowrap">
+                    Lạy Phật (3 lạy)
+                  </p>
+                  <p className="text-xs text-slate-300 truncate">
+                    Bước lên trước lư hương thành tâm lạy
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void handleOfferIncense()}
+                className="flex items-center gap-3 px-4 py-3 rounded-xl border border-amber-400/45 bg-[#2A100D]/80 hover:bg-[#3A1611] hover:border-amber-300 disabled:opacity-55 text-left transition-colors cursor-pointer"
+              >
+                <img
+                  src={TEMPLE_ASSETS.fx.incense}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="w-9 h-9 object-contain shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-amber-100 whitespace-nowrap">
+                    Dâng hương
+                  </p>
+                  <p className="text-xs text-slate-300 truncate">
+                    Đứng dậy cầm 3 nén nhang vái
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void handleOfferLotus()}
+                className="flex items-center gap-3 px-4 py-3 rounded-xl border border-amber-400/45 bg-[#2A100D]/80 hover:bg-[#3A1611] hover:border-amber-300 disabled:opacity-55 text-left transition-colors cursor-pointer"
+              >
+                <img
+                  src={TEMPLE_ASSETS.fx.lotus}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="w-9 h-9 object-contain shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-amber-100 whitespace-nowrap">
+                    Dâng sen
+                  </p>
+                  <p className="text-xs text-slate-300 truncate">
+                    Kính dâng hoa sen &amp; mưa cánh sen
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={isBusy || !canGrandCeremony}
+                onClick={() => void handleGrandCeremony()}
+                className={`flex items-center gap-3 px-4 py-3 rounded-xl border text-left transition-colors ${
+                  canGrandCeremony
+                    ? 'border-amber-300/60 bg-gradient-to-r from-[#5A120D] to-[#3B1707] hover:from-[#70160F] hover:to-[#4B1D09] disabled:opacity-55 cursor-pointer'
+                    : 'border-slate-700/80 bg-[#181016]/85 opacity-75 cursor-not-allowed'
+                }`}
+              >
+                <div className="relative shrink-0">
+                  <img
+                    src={TEMPLE_ASSETS.fx.fxHalo}
+                    alt=""
+                    aria-hidden="true"
+                    referrerPolicy="no-referrer"
+                    className={`w-9 h-9 object-contain shrink-0 ${canGrandCeremony ? '' : 'grayscale opacity-50'}`}
+                  />
+                  {!canGrandCeremony && (
+                    <span className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-slate-900 border border-amber-400/60 flex items-center justify-center">
+                      <Lock className="w-2.5 h-2.5 text-amber-300" />
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-amber-200 whitespace-nowrap flex items-center gap-1.5">
+                    <span>Đại lễ cầu an</span>
+                  </p>
+                  <p className="text-xs text-amber-100/80 truncate">
+                    {canGrandCeremony
+                      ? 'Chuông lớn, hào quang & cả điện cùng lạy'
+                      : 'Mở khóa từ cấp Sa-di'}
+                  </p>
+                </div>
+              </button>
+            </div>
+
+            {/* Secondary Serene Actions */}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleTapMo}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 bg-[#0E1525] hover:border-amber-400/60 text-xs font-semibold text-slate-200 hover:text-amber-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <img
+                  src={TEMPLE_ASSETS.fx.mo}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  className="w-4 h-4 object-contain"
+                />
+                <span>Gõ mõ tịnh tâm</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePlayChant}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 bg-[#0E1525] hover:border-amber-400/60 text-xs font-semibold text-slate-200 hover:text-amber-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>Nghe Thời Kinh</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsFortuneOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-400/45 bg-[#2A100D]/80 hover:border-amber-300 text-xs font-semibold text-amber-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <ScrollText className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>Xóc quẻ Kinh Dịch</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsMeritBoxOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-rose-400/55 bg-gradient-to-r from-[#5E1110] to-[#3B1708] hover:brightness-110 text-xs font-bold text-amber-200 whitespace-nowrap shrink-0 cursor-pointer transition-all shadow"
+              >
+                <Coins className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span>Thùng Công Đức (QR)</span>
+              </button>
+            </div>
+
+            {latestHexagram && (
+              <div className="rounded-lg border border-amber-400/25 bg-[#120C10] px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <p className="text-xs text-slate-300 truncate">
+                  <strong className="text-amber-300">
+                    Quẻ #{String(latestHexagram.number).padStart(2, '0')} · {latestHexagram.name} ({latestHexagram.grade}):
+                  </strong>{' '}
+                  {latestHexagram.verdict}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setIsFortuneOpen(true)}
+                  className="text-xs font-semibold text-amber-300 hover:text-amber-200 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Xem quẻ
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Card 2: Gửi lời cầu nguyện & Thả đèn hoa đăng / Treo Lì Xì Cây Mai */}
+          <form
+            onSubmit={handleSendPrayer}
+            className="rounded-xl border border-amber-400/35 bg-gradient-to-b from-[#170C14] to-[#0D1320] p-5 sm:p-6 space-y-4"
+          >
+            <div>
+              <h2 className="font-heading text-lg sm:text-xl font-bold text-slate-50">
+                Gửi lời cầu nguyện &amp; Thả đèn hoa đăng
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {isSignedIn
+                  ? 'Bạn đã đăng nhập thành viên: lời cầu nguyện sẽ tự động được gói thành bao lì xì treo lên Cây Mai tại Trang chủ.'
+                  : 'Lời nguyện chân thành sẽ hóa thành ngọn đèn sen bay lên trước Phật đài.'}
+              </p>
+            </div>
+
+            {!isSignedIn && onOpenMemberModal && (
+              <div className="rounded-lg border border-amber-400/35 bg-[#261113]/85 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                <p className="text-amber-100/90 leading-relaxed">
+                  Đăng nhập thành viên để lời cầu nguyện tự động đóng gói thành phong bao lì xì treo lên Cây Mai đầu xuân ở Trang chủ.
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenMemberModal}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/50 text-amber-200 font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                >
+                  <LogIn className="w-3.5 h-3.5 shrink-0" />
+                  <span>Đăng nhập</span>
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-5">
+                <label
+                  htmlFor="temple-author"
+                  className="block text-xs font-medium text-slate-300 mb-1"
+                >
+                  Tên người cầu nguyện
+                </label>
+                <input
+                  id="temple-author"
+                  type="text"
+                  maxLength={42}
+                  value={prayerAuthor}
+                  onChange={(e) => setPrayerAuthor(e.target.value)}
+                  placeholder="Phật tử D25B"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-700 bg-[#0B101D] text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                />
+              </div>
+              <div className="sm:col-span-7 flex items-end">
+                <p className="text-xs text-slate-400 leading-relaxed">
+                  Gợi ý nhanh bên dưới hoặc tự viết điều bạn đang mong cầu cho bản thân, gia đình &amp; lớp D25B.
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="temple-wish"
+                className="block text-xs font-medium text-slate-300 mb-1"
+              >
+                Lời cầu nguyện
+              </label>
+              <textarea
+                id="temple-wish"
+                rows={2}
+                maxLength={120}
+                value={prayerText}
+                onChange={(e) => {
+                  setPrayerText(e.target.value);
+                  if (prayerError) setPrayerError(null);
+                }}
+                placeholder="Ví dụ: Nguyện cầu thi cử hanh thông, cha mẹ mạnh khỏe bình an..."
+                className="w-full px-3 py-2 rounded-lg border border-slate-700 bg-[#0B101D] text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400 resize-none"
+              />
+              {prayerError && (
+                <p className="mt-1 text-xs text-rose-400">{prayerError}</p>
+              )}
+            </div>
+
+            {/* Preset Suggestions */}
+            <div className="flex flex-wrap gap-1.5">
+              {WISH_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => {
+                    setPrayerText(preset);
+                    setPrayerError(null);
+                  }}
+                  className="px-2.5 py-1 rounded-md border border-slate-700/90 bg-[#0E1525] hover:border-amber-400/60 text-[11px] text-slate-300 hover:text-amber-200 transition-colors cursor-pointer"
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <span className="text-xs font-mono tabular-nums text-slate-400">
+                {prayerText.length}/120 ký tự
+              </span>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-gradient-to-r from-rose-600 via-amber-500 to-amber-400 text-slate-950 font-bold text-sm hover:brightness-110 transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-lg"
+              >
+                <Flower className="w-4 h-4 shrink-0" />
+                <span>
+                  {isSignedIn ? 'Gửi & treo Lì xì Cây Mai' : 'Thả đèn cầu nguyện'}
+                </span>
+              </button>
+            </div>
+          </form>
+
+          {/* Card 3: Sổ Cầu Nguyện Gần Đây */}
+          <div className="rounded-xl border border-slate-800 bg-[#0D1320] p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-heading text-base sm:text-lg font-bold text-slate-50 flex items-center gap-2">
+                <Flame className="w-4 h-4 text-amber-300 shrink-0" />
+                <span>Sổ cầu nguyện gần đây</span>
+              </h2>
+              <span className="text-xs font-mono tabular-nums text-slate-400">
+                {progress.recentWishes.length} lời nguyện
+              </span>
+            </div>
+
+            <ul className="divide-y divide-slate-800/80 max-h-60 overflow-y-auto pr-1">
+              {progress.recentWishes.map((item) => (
+                <li key={item.id} className="py-3 first:pt-0 last:pb-0 space-y-1">
+                  <p className="text-sm text-slate-200 leading-relaxed">
+                    &ldquo;{item.wish}&rdquo;
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    <span className="font-medium text-amber-300">{item.author}</span>
+                    <span aria-hidden="true"> · </span>
+                    <span className="font-mono tabular-nums">
+                      {formatWishTime(item.createdAt)}
+                    </span>
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      </div>
+
+      {/* Shared Kinh Dich Fortune Shaker Modal */}
+      <TetFortuneModal
+        isOpen={isFortuneOpen}
+        onClose={() => setIsFortuneOpen(false)}
+        subtitle="Xin quẻ Kinh Dịch tại An Lạc Tự"
+        title="Xóc quẻ Kinh Dịch"
+        onShakeStart={handleFortuneShakeStart}
+        onDrawn={handleFortuneDrawn}
+      />
+
+      {/* Thùng Công Đức — Vietcombank QR Donation Modal */}
+      {isMeritBoxOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="merit-box-title"
+            onClick={() => setIsMeritBoxOpen(false)}
+          >
+            <div
+              className="relative w-full max-w-md rounded-2xl border-2 border-amber-400/75 bg-gradient-to-b from-[#4C0D12] via-[#1C0A10] to-[#0E1320] p-6 shadow-[0_24px_60px_rgba(0,0,0,0.88)] gift-modal-enter max-h-[92vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setIsMeritBoxOpen(false)}
+                aria-label="Đóng Thùng Công Đức"
+                className="absolute right-4 top-4 p-1.5 rounded-lg text-amber-200/80 hover:text-amber-100 hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <p className="text-xs uppercase tracking-widest text-amber-300 font-semibold flex items-center gap-1.5">
+                <Coins className="w-3.5 h-3.5 shrink-0" />
+                <span>Thùng Công Đức · An Lạc Tự D25B</span>
+              </p>
+              <h3
+                id="merit-box-title"
+                className="mt-1 font-heading text-xl font-bold text-slate-50"
+              >
+                Gieo duyên công đức tùy tâm
+              </h3>
+              <p className="mt-1 text-xs text-slate-300 leading-relaxed">
+                Quét mã QR ngân hàng bên dưới để đóng góp quỹ lớp &amp; duy trì không gian The D25B Times. Mọi đóng góp đều hoàn toàn tùy hỷ!
+              </p>
+
+              <div className="mt-4 rounded-xl border border-amber-400/45 bg-slate-950/85 p-3.5 flex flex-col items-center">
+                <img
+                  src={MERIT_BANK_INFO.qrSrc}
+                  alt={`Mã QR Vietcombank ${MERIT_BANK_INFO.accountName} - ${MERIT_BANK_INFO.accountNumber}`}
+                  className="w-full max-w-[270px] rounded-xl object-contain shadow-lg"
+                />
+
+                <div className="mt-3 w-full rounded-lg border border-slate-800 bg-[#0B101D] px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[11px] text-amber-300 font-semibold">
+                      {MERIT_BANK_INFO.bankName} · {MERIT_BANK_INFO.accountName}
+                    </p>
+                    <p className="font-mono text-sm font-bold text-slate-50 tabular-nums">
+                      {MERIT_BANK_INFO.accountNumber}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyStk}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-amber-400/50 bg-amber-400/15 hover:bg-amber-400/25 text-xs font-semibold text-amber-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  >
+                    {copiedStk ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-300" />
+                        <span>Đã chép</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Chép STK</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-4 flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() => setIsMeritBoxOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-slate-700 text-xs font-semibold text-slate-300 hover:text-slate-100 hover:bg-white/5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Đóng
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* 9-Tier Buddhist Rank System Modal */}
+      {isRanksModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="temple-ranks-title"
+            onClick={() => setIsRanksModalOpen(false)}
+          >
+            <div
+              className="relative w-full max-w-2xl rounded-2xl border-2 border-amber-400/70 bg-gradient-to-b from-[#2B0C10] via-[#130C16] to-[#0B101D] p-6 shadow-[0_24px_60px_rgba(0,0,0,0.88)] gift-modal-enter max-h-[88vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setIsRanksModalOpen(false)}
+                aria-label="Đóng bảng phẩm trật"
+                className="absolute right-4 top-4 p-1.5 rounded-lg text-amber-200/80 hover:text-amber-100 hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <p className="text-xs uppercase tracking-widest text-amber-300 font-semibold">
+                Hệ thống Tu tập &amp; Phẩm trật An Lạc Tự
+              </p>
+              <h3
+                id="temple-ranks-title"
+                className="mt-1 font-heading text-xl font-bold text-slate-50"
+              >
+                9 Cấp Bậc Công Đức &amp; Trang Phục Hào Quang
+              </h3>
+              <p className="mt-1 text-xs text-slate-300">
+                Công đức hiện tại của bạn:{' '}
+                <strong className="font-mono text-amber-300">
+                  {progress.meritPoints.toLocaleString('vi-VN')}
+                </strong>{' '}
+                · Cấp đang hiển thị:{' '}
+                <strong className="text-amber-200">{currentRank.label}</strong>
+              </p>
+
+              <div className="mt-4 space-y-2.5">
+                {TEMPLE_RANKS.map((rank) => {
+                  const isActive = rank.id === currentRank.id;
+                  const unlocked =
+                    progress.meritPoints >= rank.minScore &&
+                    (!rank.requiresLogin || isSignedIn);
+                  return (
+                    <div
+                      key={rank.id}
+                      className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                        isActive
+                          ? 'border-amber-400 bg-amber-400/12'
+                          : unlocked
+                            ? 'border-slate-700/80 bg-[#0D1424]/80'
+                            : 'border-slate-800 bg-[#090D18]/75 opacity-85'
+                      }`}
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-mono text-amber-300 font-bold">
+                            #{rank.level}
+                          </span>
+                          <DharmaNameplate name={rank.label} theme={rank.nameTheme} />
+                          <span className="text-xs font-mono tabular-nums text-slate-300">
+                            {rank.rangeLabel} công đức
+                          </span>
+                          {rank.requiresLogin && (
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-400/40 text-[10px] font-medium text-rose-200">
+                              Cần đăng nhập D25B Times
+                            </span>
+                          )}
+                          {isActive && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-[10px] font-semibold text-emerald-200">
+                              Đang mang
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-300">{rank.robeNote}</p>
+                      </div>
+
+                      <div className="shrink-0 w-10 h-11">
+                        <TempleChibiCharacter
+                          pose="sit"
+                          robe={rank.robe}
+                          hair="monk"
+                          haloTier={rank.haloTier}
+                          seatBase="none"
+                          className="w-full h-full"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+}

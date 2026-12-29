@@ -52,6 +52,9 @@ const LibraryView = lazy(() =>
 const ForumView = lazy(() =>
   import('./components/ForumView').then((m) => ({ default: m.ForumView }))
 );
+const TempleView = lazy(() =>
+  import('./components/TempleView').then((m) => ({ default: m.TempleView }))
+);
 const PersonalHomeView = lazy(() =>
   import('./components/PersonalHomeView').then((m) => ({ default: m.PersonalHomeView }))
 );
@@ -191,7 +194,8 @@ export default function App() {
     priorityStage >= 3 ||
     isMemberModalOpen ||
     activeSection === 'profile' ||
-    activeSection === 'forum';
+    activeSection === 'forum' ||
+    activeSection === 'temple';
 
   useEffect(() => {
     if (!shouldConnectAuth) return;
@@ -422,6 +426,15 @@ export default function App() {
             <ForumView
               user={currentUser}
               profile={memberProfile}
+              onOpenMemberModal={() => setIsMemberModalOpen(true)}
+            />
+          )}
+
+          {activeSection === 'temple' && (
+            <TempleView
+              memberName={memberLabel}
+              memberUid={currentUser?.uid ?? null}
+              isSignedIn={Boolean(currentUser)}
               onOpenMemberModal={() => setIsMemberModalOpen(true)}
             />
           )}

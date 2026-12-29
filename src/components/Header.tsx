@@ -71,7 +71,7 @@ export function Header({
         {/* Zone 2: Concise single-line text nav links */}
         <nav
           aria-label="Điều hướng chính"
-          className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-300"
+          className="hidden md:flex items-center md:gap-4 lg:gap-6 text-[13px] lg:text-sm font-medium text-slate-300"
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activeSection === item.id;
