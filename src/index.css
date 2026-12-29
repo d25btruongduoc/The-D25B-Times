@@ -635,6 +635,56 @@
   animation: d25b-pagoda-glow 3.8s ease-in-out infinite;
 }
 
+@keyframes d25b-nav-temple-halo {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes d25b-nav-temple-shimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+.nav-temple-halo {
+  background: linear-gradient(
+    115deg,
+    rgba(251, 191, 36, 0.36),
+    rgba(244, 63, 94, 0.32),
+    rgba(192, 132, 252, 0.32),
+    rgba(56, 189, 248, 0.32),
+    rgba(52, 211, 153, 0.3)
+  );
+  filter: blur(7px);
+  animation: d25b-nav-temple-halo 3.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.nav-temple-text {
+  background: linear-gradient(
+    90deg,
+    #fde047 0%,
+    #fb7185 24%,
+    #e879f9 48%,
+    #38bdf8 74%,
+    #fde047 100%
+  );
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: d25b-nav-temple-shimmer 5.5s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .spring-petals {
     display: none;
@@ -665,7 +715,9 @@
   .mai-bough-left,
   .mai-bough-right,
   .mai-bough-crown,
-  .pagoda-window-glow {
+  .pagoda-window-glow,
+  .nav-temple-halo,
+  .nav-temple-text {
     animation: none;
     opacity: 0.95;
   }

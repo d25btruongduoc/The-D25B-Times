@@ -19,6 +19,7 @@ const NAV_ITEMS: { id: NavSection; label: string }[] = [
   { id: 'handbook', label: 'Cẩm nang' },
   { id: 'library', label: 'Thư viện' },
   { id: 'forum', label: 'Diễn đàn' },
+  { id: 'temple', label: 'Đi chùa' },
 ];
 
 export function Header({
@@ -71,10 +72,41 @@ export function Header({
         {/* Zone 2: Concise single-line text nav links */}
         <nav
           aria-label="Điều hướng chính"
-          className="hidden md:flex items-center md:gap-4 lg:gap-6 text-[13px] lg:text-sm font-medium text-slate-300"
+          className="hidden md:flex items-center md:gap-3.5 lg:gap-5 text-[13px] lg:text-sm font-medium text-slate-300"
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activeSection === item.id;
+            const isTemple = item.id === 'temple';
+
+            if (isTemple) {
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelect(item.id)}
+                  className={`group relative px-2.5 py-1.5 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-md font-semibold transition-transform hover:-translate-y-0.5 ${
+                    isActive ? 'ring-1 ring-amber-300/60 bg-white/[0.04]' : ''
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`nav-temple-halo pointer-events-none absolute -inset-1 rounded-full transition-opacity ${
+                      isActive ? 'opacity-100' : 'opacity-75 group-hover:opacity-100'
+                    }`}
+                  />
+                  <span className="nav-temple-text relative z-10 drop-shadow-[0_0_8px_rgba(251,191,36,0.35)]">
+                    {item.label}
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`absolute left-2 right-2 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-amber-300 via-fuchsia-400 to-cyan-300 transition-opacity duration-150 ${
+                      isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-80'
+                    }`}
+                  />
+                </button>
+              );
+            }
+
             return (
               <button
                 key={item.id}
@@ -165,6 +197,29 @@ export function Header({
           <nav aria-label="Menu di động" className="flex flex-col gap-1">
             {NAV_ITEMS.map((item) => {
               const isActive = activeSection === item.id;
+              const isTemple = item.id === 'temple';
+
+              if (isTemple) {
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelect(item.id)}
+                    className={`relative overflow-hidden w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold whitespace-nowrap transition-colors ${
+                      isActive
+                        ? 'ring-1 ring-amber-300/60 bg-white/[0.06]'
+                        : 'bg-white/[0.02] hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="nav-temple-halo pointer-events-none absolute inset-0 opacity-60"
+                    />
+                    <span className="nav-temple-text relative z-10">{item.label}</span>
+                  </button>
+                );
+              }
+
               return (
                 <button
                   key={item.id}
