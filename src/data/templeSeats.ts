@@ -49,3 +49,54 @@ export const TEMPLE_SEATS: TempleSeat[] = [
 
 export const TEMPLE_SEAT_IDS = TEMPLE_SEATS.map((s) => s.id);
 export const DEFAULT_HOME_SEAT_ID = 'L3-1';
+export const TEMPLE_SERVER_CAPACITY = TEMPLE_SEATS.length;
+
+export interface TempleServerInfo {
+  id: string;
+  shortLabel: string;
+  name: string;
+  subtitle: string;
+  isBackup: boolean;
+}
+
+export const TEMPLE_SERVERS: TempleServerInfo[] = [
+  {
+    id: 'sv-1',
+    shortLabel: 'Kênh 1',
+    name: 'Kênh 1 · Chính Điện',
+    subtitle: 'Server chính',
+    isBackup: false,
+  },
+  {
+    id: 'sv-2',
+    shortLabel: 'Kênh 2',
+    name: 'Kênh 2 · Tĩnh Viện',
+    subtitle: 'Server dự phòng 1',
+    isBackup: true,
+  },
+  {
+    id: 'sv-3',
+    shortLabel: 'Kênh 3',
+    name: 'Kênh 3 · Thiền Đường',
+    subtitle: 'Server dự phòng 2',
+    isBackup: true,
+  },
+  {
+    id: 'sv-4',
+    shortLabel: 'Kênh 4',
+    name: 'Kênh 4 · Pháp Bảo',
+    subtitle: 'Server dự phòng 3',
+    isBackup: true,
+  },
+  {
+    id: 'sv-5',
+    shortLabel: 'Kênh 5',
+    name: 'Kênh 5 · Liên Hoa',
+    subtitle: 'Server dự phòng 4',
+    isBackup: true,
+  },
+];
+
+export const TEMPLE_SERVER_IDS = TEMPLE_SERVERS.map((s) => s.id);
+export const DEFAULT_TEMPLE_SERVER_ID = 'sv-1';
+

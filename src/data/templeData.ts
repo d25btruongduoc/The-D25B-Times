@@ -1,6 +1,14 @@
 import { resolveAssetUrl } from '../utils/previewUtils';
 import type { ChibiHairStyle, ChibiHaloTier, ChibiRobeVariant } from '../components/TempleChibiCharacter';
-export { DEFAULT_HOME_SEAT_ID, TEMPLE_SEATS, type TempleSeat } from './templeSeats';
+export {
+  DEFAULT_HOME_SEAT_ID,
+  DEFAULT_TEMPLE_SERVER_ID,
+  TEMPLE_SEATS,
+  TEMPLE_SERVERS,
+  TEMPLE_SERVER_CAPACITY,
+  type TempleSeat,
+  type TempleServerInfo,
+} from './templeSeats';
 
 export const TEMPLE_STAGE_WIDTH = 1080;
 export const TEMPLE_STAGE_HEIGHT = 1480;

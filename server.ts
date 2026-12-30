@@ -36,7 +36,12 @@ import {
   type Hit,
 } from './server/localSearch';
 import { createTtlCache, createUsageLimits } from './server/usageLimits';
-import { TEMPLE_SEAT_IDS } from './src/data/templeSeats';
+import {
+  DEFAULT_TEMPLE_SERVER_ID,
+  TEMPLE_SEAT_IDS,
+  TEMPLE_SERVER_CAPACITY,
+  TEMPLE_SERVER_IDS,
+} from './src/data/templeSeats';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -709,6 +714,7 @@ async function startServer() {
     maskedIp: string;
     displayName: string;
     isSignedIn: boolean;
+    serverId: string;
     seatId: string;
     robe: string;
     hair: string;
@@ -770,12 +776,23 @@ async function startServer() {
     }
   }
 
-  function pickAvailableSeat(clientId: string, ip: string, preferredSeatId?: string): string {
+  function normalizeServerId(raw?: string): string {
+    return raw && TEMPLE_SERVER_IDS.includes(raw) ? raw : DEFAULT_TEMPLE_SERVER_ID;
+  }
+
+  function pickAvailableSeatInServer(
+    clientId: string,
+    ip: string,
+    serverId: string,
+    preferredSeatId?: string
+  ): string {
     pruneStalePresence();
     const occupied = new Set<string>();
+    const sameServerOthers: TemplePresenceRecord[] = [];
     for (const [cid, rec] of templePresence.entries()) {
-      if (cid !== clientId) {
+      if (cid !== clientId && rec.serverId === serverId) {
         occupied.add(rec.seatId);
+        sameServerOthers.push(rec);
       }
     }
 
@@ -784,15 +801,17 @@ async function startServer() {
     }
 
     const existing = templePresence.get(clientId);
-    if (existing && TEMPLE_SEAT_IDS.includes(existing.seatId) && !occupied.has(existing.seatId)) {
+    if (
+      existing &&
+      existing.serverId === serverId &&
+      TEMPLE_SEAT_IDS.includes(existing.seatId) &&
+      !occupied.has(existing.seatId)
+    ) {
       return existing.seatId;
     }
 
-    // Deterministic IP hash starting index, plus clientId offset if same IP has multiple sessions
     const ipBase = hashStringIndex(ip, TEMPLE_SEAT_IDS.length);
-    const sameIpCount = Array.from(templePresence.values()).filter(
-      (rec) => rec.ip === ip && rec.clientId !== clientId
-    ).length;
+    const sameIpCount = sameServerOthers.filter((rec) => rec.ip === ip).length;
     const startIdx = (ipBase + sameIpCount * 3) % TEMPLE_SEAT_IDS.length;
 
     for (let step = 0; step < TEMPLE_SEAT_IDS.length; step += 1) {
@@ -804,6 +823,49 @@ async function startServer() {
     return TEMPLE_SEAT_IDS[startIdx];
   }
 
+  function pickServerAndSeat(
+    clientId: string,
+    ip: string,
+    preferredServerId?: string,
+    preferredSeatId?: string
+  ): { serverId: string; seatId: string; overflowedFromServerId: string | null } {
+    pruneStalePresence();
+    const cleanPreferred = normalizeServerId(preferredServerId);
+    const counts: Record<string, number> = {};
+    for (const sid of TEMPLE_SERVER_IDS) counts[sid] = 0;
+    for (const rec of templePresence.values()) {
+      if (rec.clientId !== clientId) {
+        const sid = normalizeServerId(rec.serverId);
+        counts[sid] = (counts[sid] || 0) + 1;
+      }
+    }
+
+    if ((counts[cleanPreferred] || 0) < TEMPLE_SERVER_CAPACITY) {
+      return {
+        serverId: cleanPreferred,
+        seatId: pickAvailableSeatInServer(clientId, ip, cleanPreferred, preferredSeatId),
+        overflowedFromServerId: null,
+      };
+    }
+
+    for (const candidate of TEMPLE_SERVER_IDS) {
+      if ((counts[candidate] || 0) < TEMPLE_SERVER_CAPACITY) {
+        return {
+          serverId: candidate,
+          seatId: pickAvailableSeatInServer(clientId, ip, candidate),
+          overflowedFromServerId: cleanPreferred,
+        };
+      }
+    }
+
+    const least = [...TEMPLE_SERVER_IDS].sort((a, b) => (counts[a] || 0) - (counts[b] || 0))[0] || DEFAULT_TEMPLE_SERVER_ID;
+    return {
+      serverId: least,
+      seatId: pickAvailableSeatInServer(clientId, ip, least, preferredSeatId),
+      overflowedFromServerId: least !== cleanPreferred ? cleanPreferred : null,
+    };
+  }
+
   function publicOccupants() {
     pruneStalePresence();
     return Array.from(templePresence.values()).map((r) => ({
@@ -811,6 +873,7 @@ async function startServer() {
       maskedIp: r.maskedIp,
       displayName: r.displayName,
       isSignedIn: r.isSignedIn,
+      serverId: r.serverId,
       seatId: r.seatId,
       robe: r.robe,
       hair: r.hair,
@@ -882,6 +945,8 @@ async function startServer() {
       typeof req.body?.displayName === 'string' && req.body.displayName.trim()
         ? req.body.displayName.trim().slice(0, 42)
         : 'Khách Vãng Lai';
+    const requestedServerId =
+      typeof req.body?.requestedServerId === 'string' ? req.body.requestedServerId.trim() : undefined;
     const requestedSeatId =
       typeof req.body?.requestedSeatId === 'string' ? req.body.requestedSeatId.trim() : undefined;
     const isSignedIn = req.body?.isSignedIn === true;
@@ -890,14 +955,15 @@ async function startServer() {
     const haloTier = typeof req.body?.haloTier === 'string' ? req.body.haloTier.slice(0, 20) : 'none';
     const nameTheme = typeof req.body?.nameTheme === 'string' ? req.body.nameTheme.slice(0, 20) : 'default';
 
-    const assignedSeatId = pickAvailableSeat(clientId, ip, requestedSeatId);
+    const picked = pickServerAndSeat(clientId, ip, requestedServerId, requestedSeatId);
     templePresence.set(clientId, {
       clientId,
       ip,
       maskedIp,
       displayName,
       isSignedIn,
-      seatId: assignedSeatId,
+      serverId: picked.serverId,
+      seatId: picked.seatId,
       robe,
       hair,
       haloTier,
@@ -909,7 +975,9 @@ async function startServer() {
     res.json({
       ip,
       maskedIp,
-      assignedSeatId,
+      assignedServerId: picked.serverId,
+      assignedSeatId: picked.seatId,
+      overflowedFromServerId: picked.overflowedFromServerId,
       occupants: publicOccupants(),
     });
   });
@@ -921,6 +989,9 @@ async function startServer() {
       typeof req.body?.clientId === 'string' && req.body.clientId.trim()
         ? req.body.clientId.trim().slice(0, 80)
         : '';
+    const serverId = normalizeServerId(
+      typeof req.body?.serverId === 'string' ? req.body.serverId.trim() : templePresence.get(clientId)?.serverId
+    );
     const seatId =
       typeof req.body?.seatId === 'string' ? req.body.seatId.trim() : '';
 
@@ -931,11 +1002,11 @@ async function startServer() {
 
     pruneStalePresence();
     const takenByOther = Array.from(templePresence.values()).some(
-      (rec) => rec.seatId === seatId && rec.clientId !== clientId
+      (rec) => rec.serverId === serverId && rec.seatId === seatId && rec.clientId !== clientId
     );
     if (takenByOther) {
       res.status(409).json({
-        error: 'Đệm ngồi này đã có người khác ngồi. Vui lòng chọn đệm trống.',
+        error: 'Đệm ngồi này đã có người khác ngồi. Vui lòng chọn đệm trống hoặc đổi kênh khác.',
         occupants: publicOccupants(),
       });
       return;
@@ -953,6 +1024,7 @@ async function startServer() {
       maskedIp,
       displayName,
       isSignedIn: req.body?.isSignedIn === true || Boolean(prev?.isSignedIn),
+      serverId,
       seatId,
       robe: typeof req.body?.robe === 'string' ? req.body.robe.slice(0, 24) : prev?.robe || 'khachVangLai',
       hair: typeof req.body?.hair === 'string' ? req.body.hair.slice(0, 16) : prev?.hair || 'monk',
@@ -966,7 +1038,73 @@ async function startServer() {
       ok: true,
       ip,
       maskedIp,
+      assignedServerId: serverId,
       assignedSeatId: seatId,
+      occupants: publicOccupants(),
+    });
+  });
+
+  app.post('/api/temple/presence/server', (req: Request, res: Response) => {
+    const resolved = resolveRequestIp(req);
+    const ip = resolved.ip;
+    const maskedIp = maskIpAddress(ip);
+    const clientId =
+      typeof req.body?.clientId === 'string' && req.body.clientId.trim()
+        ? req.body.clientId.trim().slice(0, 80)
+        : '';
+    const targetServerId = normalizeServerId(
+      typeof req.body?.targetServerId === 'string' ? req.body.targetServerId.trim() : undefined
+    );
+    const preferredSeatId =
+      typeof req.body?.preferredSeatId === 'string' ? req.body.preferredSeatId.trim() : undefined;
+
+    if (!clientId) {
+      res.status(400).json({ error: 'Thiếu định danh khách viếng chùa.' });
+      return;
+    }
+
+    pruneStalePresence();
+    const othersInTarget = Array.from(templePresence.values()).filter(
+      (rec) => rec.serverId === targetServerId && rec.clientId !== clientId
+    ).length;
+
+    if (othersInTarget >= TEMPLE_SERVER_CAPACITY) {
+      res.status(409).json({
+        error: `Kênh này đã kín ${TEMPLE_SERVER_CAPACITY}/${TEMPLE_SERVER_CAPACITY} chỗ. Vui lòng chọn kênh khác.`,
+        occupants: publicOccupants(),
+      });
+      return;
+    }
+
+    const assignedSeatId = pickAvailableSeatInServer(clientId, ip, targetServerId, preferredSeatId);
+    const prev = templePresence.get(clientId);
+    const displayName =
+      typeof req.body?.displayName === 'string' && req.body.displayName.trim()
+        ? req.body.displayName.trim().slice(0, 42)
+        : prev?.displayName || 'Khách Vãng Lai';
+
+    templePresence.set(clientId, {
+      clientId,
+      ip,
+      maskedIp,
+      displayName,
+      isSignedIn: req.body?.isSignedIn === true || Boolean(prev?.isSignedIn),
+      serverId: targetServerId,
+      seatId: assignedSeatId,
+      robe: typeof req.body?.robe === 'string' ? req.body.robe.slice(0, 24) : prev?.robe || 'khachVangLai',
+      hair: typeof req.body?.hair === 'string' ? req.body.hair.slice(0, 16) : prev?.hair || 'monk',
+      haloTier: typeof req.body?.haloTier === 'string' ? req.body.haloTier.slice(0, 20) : prev?.haloTier || 'none',
+      nameTheme: typeof req.body?.nameTheme === 'string' ? req.body.nameTheme.slice(0, 20) : prev?.nameTheme || 'default',
+      lastSeen: Date.now(),
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      ip,
+      maskedIp,
+      assignedServerId: targetServerId,
+      assignedSeatId,
       occupants: publicOccupants(),
     });
   });

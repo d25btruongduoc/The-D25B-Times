@@ -4,6 +4,7 @@ import {
   Award,
   BookOpen,
   Check,
+  ChevronDown,
   Coins,
   Copy,
   Flame,
@@ -22,6 +23,7 @@ import {
   ALTAR_GLOWS,
   AMBIENT_COMPANIONS,
   DEFAULT_HOME_SEAT_ID,
+  DEFAULT_TEMPLE_SERVER_ID,
   getNextTempleRank,
   getRawMeritRank,
   getTempleRank,
@@ -33,10 +35,13 @@ import {
   TEMPLE_POINTS,
   TEMPLE_RANKS,
   TEMPLE_SEATS,
+  TEMPLE_SERVERS,
+  TEMPLE_SERVER_CAPACITY,
   TEMPLE_STAGE_HEIGHT,
   TEMPLE_STAGE_WIDTH,
   type TempleProgressState,
   type TempleSeat,
+  type TempleServerInfo,
   type TempleWishRecord,
   WISH_PRESETS,
 } from '../data/templeData';
@@ -53,15 +58,22 @@ import {
 import { getSavedIChingHexagram, TetFortuneModal } from './TetFortuneBox';
 import {
   changeTempleSeat,
+  countOccupantsByServer,
   fetchMemberTempleProgress,
   getCachedPublicIp,
   getOrCreateTempleClientId,
   getSavedTempleSeatId,
+  getSavedTempleServerId,
   joinTemplePresence,
   leaveTemplePresence,
   packagePrayerToMaiTree,
+  pickAvailableSeatForVisitor,
+  pickAvailableServerAndSeat,
   saveMemberTempleProgress,
   saveMemberTempleProgressKeepalive,
+  subscribeFirestoreTemplePresence,
+  switchTempleServer,
+  TEMPLE_PRESENCE_TTL_MS,
   type TempleOccupant,
 } from '../services/templeSyncService';
 
@@ -126,6 +138,14 @@ function getSeatById(seatId: string): TempleSeat {
     TEMPLE_SEATS.find((s) => s.id === seatId) ||
     TEMPLE_SEATS.find((s) => s.id === DEFAULT_HOME_SEAT_ID) ||
     TEMPLE_SEATS[0]
+  );
+}
+
+function getServerById(serverId: string): TempleServerInfo {
+  return (
+    TEMPLE_SERVERS.find((s) => s.id === serverId) ||
+    TEMPLE_SERVERS.find((s) => s.id === DEFAULT_TEMPLE_SERVER_ID) ||
+    TEMPLE_SERVERS[0]
   );
 }
 
@@ -215,6 +235,7 @@ export function TempleView({
   onOpenMemberModal,
 }: TempleViewProps) {
   const clientId = useMemo(() => getOrCreateTempleClientId(), []);
+  const initialServerId = useMemo(() => getSavedTempleServerId(), []);
   const initialSeat = useMemo(
     () => getSeatById(getSavedTempleSeatId() || DEFAULT_HOME_SEAT_ID),
     []
@@ -225,7 +246,11 @@ export function TempleView({
   const [activeTrackId, setActiveTrackId] = useState<'none' | 'music1' | 'music2'>('none');
   const [isBusy, setIsBusy] = useState(false);
 
+  const [currentServerId, setCurrentServerId] = useState<string>(initialServerId);
   const [currentSeatId, setCurrentSeatId] = useState<string>(initialSeat.id);
+  const [isSwitchingServer, setIsSwitchingServer] = useState(false);
+  const [isServerMenuOpen, setIsServerMenuOpen] = useState(false);
+  const serverMenuRef = useRef<HTMLDivElement | null>(null);
   const [clientIp, setClientIp] = useState<string>(() => getCachedPublicIp() || 'Đang dò IP...');
   const [occupants, setOccupants] = useState<TempleOccupant[]>([]);
 
@@ -269,6 +294,7 @@ export function TempleView({
     x: initialSeat.x,
     y: initialSeat.y,
   });
+  const currentServerIdRef = useRef<string>(initialServerId);
   const currentSeatIdRef = useRef<string>(initialSeat.id);
   const isBusyRef = useRef<boolean>(false);
   const mountedRef = useRef(true);
@@ -429,79 +455,202 @@ export function TempleView({
   };
   const triggerPresenceSyncRef = useRef<(() => void) | null>(null);
 
-  // Automatic machine IP detection & multi-user seat assignment + heartbeat (only leaves on unmount/unload)
+  // Automatic machine IP detection, real-time cross-machine Firestore onSnapshot presence & adaptive heartbeat
   useEffect(() => {
     let active = true;
     let firstJoin = true;
+    let unsubscribeFirestore: (() => void) | null = null;
+    let heartbeatTimer: number | null = null;
+    let resolvingCollision = false;
 
-    const syncPresence = async () => {
+    const applyAssignedLocation = (serverId: string, seatId: string) => {
+      if (serverId && serverId !== currentServerIdRef.current) {
+        setCurrentServerId(serverId);
+        currentServerIdRef.current = serverId;
+      }
+      if (!seatId || seatId === currentSeatIdRef.current) return;
+      setCurrentSeatId(seatId);
+      currentSeatIdRef.current = seatId;
+      if (!isBusyRef.current) {
+        const seat = getSeatById(seatId);
+        devoteePosRef.current = { x: seat.x, y: seat.y };
+        setDevotee((prev) => ({
+          ...prev,
+          x: seat.x,
+          y: seat.y,
+          pose: 'sit',
+          facing: 'up',
+          onCenserMat: false,
+        }));
+      }
+    };
+
+    const syncPresence = async (): Promise<'firestore' | 'server' | 'offline'> => {
       const meta = presenceMetaRef.current;
+      const wasFirstJoin = firstJoin;
       const res = await joinTemplePresence({
         clientId,
         displayName: meta.displayName,
         isSignedIn: meta.isSignedIn,
-        requestedSeatId: firstJoin ? getSavedTempleSeatId() : currentSeatIdRef.current,
+        requestedServerId: currentServerIdRef.current,
+        requestedSeatId: wasFirstJoin ? getSavedTempleSeatId() : currentSeatIdRef.current,
         robe: meta.robe,
         hair: 'monk',
         haloTier: meta.haloTier,
         nameTheme: meta.nameTheme,
       });
-      if (!active || !mountedRef.current) return;
+      if (!active || !mountedRef.current) return res.mode;
 
       setClientIp(res.ip);
-      setOccupants(res.occupants);
-
-      if (res.assignedSeatId && res.assignedSeatId !== currentSeatIdRef.current) {
-        setCurrentSeatId(res.assignedSeatId);
-        currentSeatIdRef.current = res.assignedSeatId;
-        if (!isBusyRef.current) {
-          const seat = getSeatById(res.assignedSeatId);
-          devoteePosRef.current = { x: seat.x, y: seat.y };
-          setDevotee((prev) => ({
-            ...prev,
-            x: seat.x,
-            y: seat.y,
-            pose: 'sit',
-            facing: 'up',
-            onCenserMat: false,
-          }));
+      setOccupants((prev) => {
+        if (res.mode === 'firestore' && prev.length > res.occupants.length) {
+          return prev;
         }
+        return res.occupants;
+      });
+      applyAssignedLocation(res.assignedServerId, res.assignedSeatId);
+      if (wasFirstJoin && res.overflowedFromServerId) {
+        const fromInfo = getServerById(res.overflowedFromServerId);
+        const toInfo = getServerById(res.assignedServerId);
+        showToast(
+          `🪷 ${fromInfo.name} đã kín ${TEMPLE_SERVER_CAPACITY}/${TEMPLE_SERVER_CAPACITY} chỗ — đã tự động chuyển bạn sang ${toInfo.name}.`,
+          4600
+        );
       }
       firstJoin = false;
+      return res.mode;
     };
 
     triggerPresenceSyncRef.current = () => {
       void syncPresence();
     };
 
-    void syncPresence();
-    const hb = window.setInterval(() => {
-      void syncPresence();
-    }, 4500);
+    void (async () => {
+      const mode = await syncPresence();
+      if (!active || !mountedRef.current) return;
 
-    const handleBeforeUnload = () => {
+      if (mode === 'firestore') {
+        unsubscribeFirestore = await subscribeFirestoreTemplePresence((liveList) => {
+          if (!active || !mountedRef.current) return;
+          setOccupants(liveList);
+
+          // Resolve rare simultaneous millisecond cushion collision deterministically within same server
+          const collidingOther = liveList.find(
+            (o) =>
+              o.clientId !== clientId &&
+              o.serverId === currentServerIdRef.current &&
+              o.seatId === currentSeatIdRef.current &&
+              o.clientId < clientId
+          );
+          if (collidingOther && !resolvingCollision) {
+            resolvingCollision = true;
+            const picked = pickAvailableServerAndSeat({
+              clientId,
+              ipOrKey: clientId,
+              occupants: liveList,
+              preferredServerId: currentServerIdRef.current,
+            });
+            const meta = presenceMetaRef.current;
+
+            const movePromise =
+              picked.serverId !== currentServerIdRef.current
+                ? switchTempleServer({
+                    clientId,
+                    targetServerId: picked.serverId,
+                    preferredSeatId: picked.seatId,
+                    displayName: meta.displayName,
+                    isSignedIn: meta.isSignedIn,
+                    robe: meta.robe,
+                    hair: 'monk',
+                    haloTier: meta.haloTier,
+                    nameTheme: meta.nameTheme,
+                  })
+                : changeTempleSeat({
+                    clientId,
+                    serverId: picked.serverId,
+                    seatId: picked.seatId,
+                    displayName: meta.displayName,
+                    isSignedIn: meta.isSignedIn,
+                    robe: meta.robe,
+                    hair: 'monk',
+                    haloTier: meta.haloTier,
+                    nameTheme: meta.nameTheme,
+                  });
+
+            void movePromise
+              .then((moved) => {
+                if (active && mountedRef.current && moved.ok && moved.assignedSeatId) {
+                  applyAssignedLocation(
+                    moved.assignedServerId || picked.serverId,
+                    moved.assignedSeatId
+                  );
+                  if (picked.overflowedFromServerId) {
+                    const toInfo = getServerById(moved.assignedServerId || picked.serverId);
+                    showToast(`🪷 Kênh cũ vừa kín chỗ — đã chuyển bạn sang ${toInfo.name}.`, 4200);
+                  }
+                }
+              })
+              .finally(() => {
+                resolvingCollision = false;
+              });
+          }
+        });
+      }
+
+      if (!active || !mountedRef.current) {
+        unsubscribeFirestore?.();
+        return;
+      }
+
+      const hbMs = mode === 'firestore' ? 20_000 : 4500;
+      heartbeatTimer = window.setInterval(() => {
+        void syncPresence();
+      }, hbMs);
+    })();
+
+    // Client-side TTL pruning every 10s (zero extra Firestore reads)
+    const pruneTimer = window.setInterval(() => {
+      const now = Date.now();
+      setOccupants((prev) =>
+        prev.filter(
+          (o) =>
+            o.clientId === clientId ||
+            typeof o.lastSeenMs !== 'number' ||
+            now - o.lastSeenMs <= TEMPLE_PRESENCE_TTL_MS
+        )
+      );
+    }, 10_000);
+
+    const handleLeave = () => {
       leaveTemplePresence(clientId);
     };
-    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('beforeunload', handleLeave);
+    window.addEventListener('pagehide', handleLeave);
 
     return () => {
       active = false;
       triggerPresenceSyncRef.current = null;
-      window.clearInterval(hb);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
+      if (heartbeatTimer !== null) window.clearInterval(heartbeatTimer);
+      window.clearInterval(pruneTimer);
+      unsubscribeFirestore?.();
+      window.removeEventListener('beforeunload', handleLeave);
+      window.removeEventListener('pagehide', handleLeave);
       leaveTemplePresence(clientId);
     };
   }, [clientId]);
 
   const didMountMetaSyncRef = useRef(false);
 
-  // Refresh server-side appearance/nameplate smoothly without triggering leave beacon
+  // Debounced refresh of appearance/nameplate (>= 1.2s to conserve Firestore writes while typing Dharma name)
   useEffect(() => {
     if (!didMountMetaSyncRef.current) {
       didMountMetaSyncRef.current = true;
       return;
     }
-    triggerPresenceSyncRef.current?.();
+    const timer = window.setTimeout(() => {
+      triggerPresenceSyncRef.current?.();
+    }, 1200);
+    return () => window.clearTimeout(timer);
   }, [
     isSignedIn,
     effectiveDharmaName,
@@ -730,13 +879,16 @@ export function TempleView({
     [playSfx, sleep]
   );
 
-  // Click any empty brown cushion to change seats freely
+  // Click any empty brown cushion to change seats freely within current server
   const handleSelectSeat = async (seat: TempleSeat) => {
-    if (isBusy) return;
+    if (isBusy || isSwitchingServer) return;
     if (seat.id === currentSeatId) return;
 
     const occupiedByOther = occupants.some(
-      (occ) => occ.seatId === seat.id && occ.clientId !== clientId
+      (occ) =>
+        occ.serverId === currentServerIdRef.current &&
+        occ.seatId === seat.id &&
+        occ.clientId !== clientId
     );
     if (occupiedByOther) {
       showToast('🪑 Đệm ngồi này đang có Phật tử khác ngồi. Vui lòng chọn đệm trống.');
@@ -747,6 +899,7 @@ export function TempleView({
     try {
       const moveRes = await changeTempleSeat({
         clientId,
+        serverId: currentServerIdRef.current,
         seatId: seat.id,
         displayName: effectiveDharmaName,
         isSignedIn,
@@ -785,6 +938,74 @@ export function TempleView({
       showToast(`🪑 Đã chuyển sang ${seat.label}`);
     } finally {
       if (mountedRef.current) setIsBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isServerMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (serverMenuRef.current && !serverMenuRef.current.contains(e.target as Node)) {
+        setIsServerMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsServerMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [isServerMenuOpen]);
+
+  // Switch between Chính Điện (Kênh 1) and backup servers (Kênh 2–5)
+  const handleSwitchServer = async (targetServer: TempleServerInfo) => {
+    setIsServerMenuOpen(false);
+    if (isBusy || isSwitchingServer || targetServer.id === currentServerId) return;
+
+    setIsSwitchingServer(true);
+    try {
+      const res = await switchTempleServer({
+        clientId,
+        targetServerId: targetServer.id,
+        preferredSeatId: currentSeatIdRef.current,
+        displayName: effectiveDharmaName,
+        isSignedIn,
+        robe: currentRank.robe,
+        hair: 'monk',
+        haloTier: currentRank.haloTier,
+        nameTheme: currentRank.nameTheme,
+      });
+
+      if (!mountedRef.current) return;
+
+      if (res.occupants) setOccupants(res.occupants);
+      if (!res.ok || !res.assignedSeatId) {
+        showToast(res.error || 'Kênh này đã kín hết chỗ ngồi. Vui lòng chọn kênh khác.');
+        return;
+      }
+
+      const nextServer = res.assignedServerId || targetServer.id;
+      const nextSeat = getSeatById(res.assignedSeatId);
+      setCurrentServerId(nextServer);
+      currentServerIdRef.current = nextServer;
+      setCurrentSeatId(nextSeat.id);
+      currentSeatIdRef.current = nextSeat.id;
+      devoteePosRef.current = { x: nextSeat.x, y: nextSeat.y };
+      setDevotee({
+        x: nextSeat.x,
+        y: nextSeat.y,
+        pose: 'sit',
+        facing: 'up',
+        walkStep: 0,
+        xamStep: 0,
+        aura: false,
+        onCenserMat: false,
+      });
+      showToast(`🏯 Đã chuyển sang ${targetServer.name} (${nextSeat.label})`);
+    } finally {
+      if (mountedRef.current) setIsSwitchingServer(false);
     }
   };
 
@@ -1179,11 +1400,27 @@ export function TempleView({
     }
   };
 
-  const otherOccupants = useMemo(
-    () => occupants.filter((o) => o.clientId !== clientId),
-    [occupants, clientId]
+  const serverCounts = useMemo(() => {
+    const counts = countOccupantsByServer(occupants);
+    if (!occupants.some((o) => o.clientId === clientId)) {
+      counts[currentServerId] = (counts[currentServerId] || 0) + 1;
+    }
+    return counts;
+  }, [occupants, clientId, currentServerId]);
+
+  const sameServerOccupants = useMemo(
+    () => occupants.filter((o) => o.serverId === currentServerId),
+    [occupants, currentServerId]
   );
 
+  const otherOccupants = useMemo(
+    () => sameServerOccupants.filter((o) => o.clientId !== clientId),
+    [sameServerOccupants, clientId]
+  );
+
+  const currentServerInfo = useMemo(() => getServerById(currentServerId), [currentServerId]);
+  const currentServerOccupantCount = Math.max(1, sameServerOccupants.length);
+  const totalTempleOccupantCount = Math.max(currentServerOccupantCount, occupants.length);
   const currentSeat = useMemo(() => getSeatById(currentSeatId), [currentSeatId]);
 
   const devoteeScale = getPerspectiveScale(devotee.y);
@@ -1274,10 +1511,10 @@ export function TempleView({
             <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start justify-between gap-2">
               <div className="px-3 py-2 rounded-md bg-gradient-to-b from-[#7D1610]/95 to-[#440905]/95 border border-amber-400/80 shadow-lg">
                 <p className="font-heading text-xs sm:text-sm font-bold tracking-wider text-amber-200 uppercase">
-                  An Lạc Tự
+                  An Lạc Tự · {currentServerInfo.shortLabel}
                 </p>
                 <p className="text-[10px] sm:text-[11px] italic text-amber-100/90">
-                  Tâm an · vạn sự lành
+                  {currentServerInfo.isBackup ? currentServerInfo.subtitle : 'Tâm an · vạn sự lành'}
                 </p>
               </div>
 
@@ -1653,20 +1890,98 @@ export function TempleView({
             )}
           </div>
 
-          {/* Interactive IP & Seat Assignment Bar */}
-          <div className="w-full max-w-[540px] rounded-xl border border-amber-400/30 bg-[#140C10] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          {/* Compact IP, Seat & Click-to-Switch Server Bar */}
+          <div className="w-full max-w-[540px] rounded-xl border border-amber-400/30 bg-[#140C10] px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
             <div className="space-y-0.5 min-w-0">
               <p className="text-amber-200 font-medium truncate">
-                {currentSeat.label} · IP máy:{' '}
+                {currentSeat.label} · IP:{' '}
                 <span className="font-mono text-amber-300">{clientIp}</span>
               </p>
-              <p className="text-[11px] text-slate-400">
-                Nhấn trực tiếp vào bất kỳ đệm ngồi màu đà nào còn trống trong điện để đổi chỗ.
+              <p className="text-[11px] text-slate-400 truncate">
+                Nhấn đệm trống trong điện để đổi chỗ · Tổng {totalTempleOccupantCount} người
               </p>
             </div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-mono tabular-nums text-amber-200 shrink-0 whitespace-nowrap">
-              <Users className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span>{Math.max(1, occupants.length)} người trong điện</span>
+
+            <div ref={serverMenuRef} className="relative shrink-0">
+              <button
+                type="button"
+                disabled={isBusy || isSwitchingServer}
+                onClick={() => setIsServerMenuOpen((prev) => !prev)}
+                aria-expanded={isServerMenuOpen}
+                aria-haspopup="listbox"
+                title="Nhấn để chọn hoặc đổi kênh / server dự phòng"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-400/45 bg-[#241216] hover:bg-amber-500/15 hover:border-amber-400 text-amber-200 font-medium whitespace-nowrap cursor-pointer transition-colors disabled:opacity-60"
+              >
+                <Users className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                <span className="text-[11px] font-semibold">
+                  {currentServerInfo.shortLabel}
+                </span>
+                <span className="font-mono text-[11px] tabular-nums text-amber-300">
+                  ({currentServerOccupantCount}/{TEMPLE_SERVER_CAPACITY})
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-amber-300 transition-transform ${
+                    isServerMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {isServerMenuOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Chọn kênh server Chùa"
+                  className="absolute bottom-full right-0 mb-2 w-60 rounded-xl border border-amber-400/55 bg-[#190B0E]/98 shadow-2xl p-1.5 z-30 space-y-1 backdrop-blur-md"
+                >
+                  <p className="px-2 py-1 text-[10px] uppercase tracking-wider text-amber-300/80 font-semibold border-b border-amber-400/15">
+                    Chọn kênh / Server dự phòng
+                  </p>
+                  {TEMPLE_SERVERS.map((srv) => {
+                    const count = serverCounts[srv.id] || 0;
+                    const isActive = srv.id === currentServerId;
+                    const isFull = count >= TEMPLE_SERVER_CAPACITY;
+                    const disabled = isBusy || isSwitchingServer || (!isActive && isFull);
+
+                    return (
+                      <button
+                        key={srv.id}
+                        type="button"
+                        role="option"
+                        aria-selected={isActive}
+                        disabled={disabled}
+                        onClick={() => void handleSwitchServer(srv)}
+                        className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-left transition-colors ${
+                          isActive
+                            ? 'bg-amber-500/20 text-amber-100 cursor-default'
+                            : isFull
+                              ? 'text-rose-300/70 cursor-not-allowed'
+                              : 'text-slate-200 hover:bg-amber-500/15 hover:text-amber-100 cursor-pointer'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold truncate">{srv.name}</p>
+                          <p className="text-[10px] text-slate-400 truncate">
+                            {isFull && !isActive ? 'Đã kín chỗ' : srv.subtitle}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className={`font-mono text-[11px] tabular-nums ${
+                              isFull
+                                ? 'text-rose-300'
+                                : isActive
+                                  ? 'text-amber-300 font-bold'
+                                  : 'text-slate-300'
+                            }`}
+                          >
+                            {count}/{TEMPLE_SERVER_CAPACITY}
+                          </span>
+                          {isActive && <Check className="w-3.5 h-3.5 text-amber-300" />}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </section>

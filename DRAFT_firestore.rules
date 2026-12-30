@@ -249,6 +249,180 @@ service cloud.firestore {
         data.updatedByUid == request.auth.uid;
     }
 
+    function isValidPdfBookNotes(data, userId, bookId) {
+      return data.keys().hasAll([
+          'uid',
+          'bookId',
+          'highlightsJson',
+          'notesJson',
+          'lastPage',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'bookId',
+          'highlightsJson',
+          'notesJson',
+          'strokesJson',
+          'textBoxesJson',
+          'pagesJson',
+          'lastPage',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == userId &&
+        data.bookId is string && data.bookId.size() >= 1 && data.bookId.size() <= 128 && data.bookId == bookId &&
+        data.highlightsJson is string && data.highlightsJson.size() <= 120000 &&
+        data.notesJson is string && data.notesJson.size() <= 80000 &&
+        (!('strokesJson' in data) || (data.strokesJson is string && data.strokesJson.size() <= 400000)) &&
+        (!('textBoxesJson' in data) || (data.textBoxesJson is string && data.textBoxesJson.size() <= 120000)) &&
+        (!('pagesJson' in data) || (data.pagesJson is string && data.pagesJson.size() <= 40000)) &&
+        data.lastPage is int && data.lastPage >= 1 && data.lastPage <= 5000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTempleServerId(val) {
+      return val is string && val.size() == 4 && val in ['sv-1', 'sv-2', 'sv-3', 'sv-4', 'sv-5'];
+    }
+
+    function isValidTempleSeatId(val) {
+      return val is string && val.size() >= 4 && val.size() <= 4 && val in [
+        'L1-3', 'L1-2', 'L1-1', 'R1-1', 'R1-2', 'R1-3',
+        'L2-3', 'L2-2', 'L2-1', 'R2-1', 'R2-2', 'R2-3',
+        'L3-2', 'L3-1', 'R3-1', 'R3-2',
+        'L4-2', 'L4-1', 'R4-1', 'R4-2'
+      ];
+    }
+
+    function isValidTempleRobe(val) {
+      return val is string && val.size() >= 4 && val.size() <= 16 && val in [
+        'khachVangLai', 'soCo', 'cuSi', 'hoPhap', 'truongBan',
+        'saDi', 'daiDuc', 'thuongToa', 'hoaThuong'
+      ];
+    }
+
+    function isValidTempleHair(val) {
+      return val is string && val.size() >= 3 && val.size() <= 6 && val in ['monk', 'bun', 'bob'];
+    }
+
+    function isValidTempleHaloTier(val) {
+      return val is string && val.size() >= 4 && val.size() <= 16 && val in ['none', 'small', 'medium', 'rainbowLarge'];
+    }
+
+    function isValidTempleNameTheme(val) {
+      return val is string && val.size() >= 4 && val.size() <= 16 && val in ['default', 'green', 'navy', 'brightYellow', 'rainbow'];
+    }
+
+    function isValidTemplePresence(data, clientId) {
+      return data.keys().hasAll([
+          'clientId',
+          'maskedIp',
+          'displayName',
+          'isSignedIn',
+          'serverId',
+          'seatId',
+          'robe',
+          'hair',
+          'haloTier',
+          'nameTheme',
+          'visibility',
+          'lastSeen'
+        ]) &&
+        data.keys().hasOnly([
+          'clientId',
+          'maskedIp',
+          'displayName',
+          'isSignedIn',
+          'serverId',
+          'seatId',
+          'robe',
+          'hair',
+          'haloTier',
+          'nameTheme',
+          'visibility',
+          'lastSeen'
+        ]) &&
+        data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 80 && data.clientId == clientId &&
+        data.maskedIp is string && data.maskedIp.size() >= 1 && data.maskedIp.size() <= 48 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 42 &&
+        data.isSignedIn is bool &&
+        isValidTempleServerId(data.serverId) &&
+        isValidTempleSeatId(data.seatId) &&
+        isValidTempleRobe(data.robe) &&
+        isValidTempleHair(data.hair) &&
+        isValidTempleHaloTier(data.haloTier) &&
+        isValidTempleNameTheme(data.nameTheme) &&
+        data.visibility is string && data.visibility.size() == 6 && data.visibility == 'public' &&
+        data.lastSeen is timestamp;
+    }
+
+    function isValidTempleMaiPrayer(data, prayerId) {
+      return data.keys().hasAll([
+          'id',
+          'author',
+          'wish',
+          'memberUid',
+          'branchIndex',
+          'visibility',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'author',
+          'wish',
+          'memberUid',
+          'branchIndex',
+          'visibility',
+          'createdAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 80 && data.id == prayerId &&
+        data.author is string && data.author.size() >= 1 && data.author.size() <= 42 &&
+        data.wish is string && data.wish.size() >= 4 && data.wish.size() <= 160 &&
+        data.memberUid is string && data.memberUid.size() >= 1 && data.memberUid.size() <= 128 &&
+        data.branchIndex is int && data.branchIndex >= 0 && data.branchIndex <= 15 &&
+        data.visibility is string && data.visibility.size() == 6 && data.visibility == 'public' &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTempleMemberProgress(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'bows',
+          'incense',
+          'lotuses',
+          'grandCeremonies',
+          'lanterns',
+          'donations',
+          'meritPoints',
+          'dharmaName',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'bows',
+          'incense',
+          'lotuses',
+          'grandCeremonies',
+          'lanterns',
+          'donations',
+          'meritPoints',
+          'dharmaName',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == userId &&
+        data.bows is int && data.bows >= 0 && data.bows <= 1000000 &&
+        data.incense is int && data.incense >= 0 && data.incense <= 1000000 &&
+        data.lotuses is int && data.lotuses >= 0 && data.lotuses <= 1000000 &&
+        data.grandCeremonies is int && data.grandCeremonies >= 0 && data.grandCeremonies <= 1000000 &&
+        data.lanterns is int && data.lanterns >= 0 && data.lanterns <= 1000000 &&
+        data.donations is int && data.donations >= 0 && data.donations <= 1000000 &&
+        data.meritPoints is int && data.meritPoints >= 0 && data.meritPoints <= 1000000 &&
+        data.dharmaName is string && data.dharmaName.size() <= 28 &&
+        data.updatedAt is timestamp;
+    }
+
     // 1. Member email, personal home & backed-up app activity (PII strictly isolated)
     match /members/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -288,6 +462,28 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(userId) && isAdmin();
+
+      // Personal PDF highlights & notes (strictly owner-isolated)
+      match /pdf_notes/{bookId} {
+        allow get: if isValidId(userId) && isValidId(bookId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(bookId) &&
+          isOwner(userId) &&
+          isValidPdfBookNotes(incoming(), userId, bookId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(bookId) &&
+          isOwner(userId) &&
+          isValidPdfBookNotes(incoming(), userId, bookId) &&
+          incoming().uid == existing().uid &&
+          incoming().bookId == existing().bookId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(userId) && isValidId(bookId) && isOwner(userId);
+      }
     }
 
     // 2. Public Community Forum Posts (no PII stored)
@@ -408,6 +604,81 @@ service cloud.firestore {
     // 6. Connection probe document for startup health check
     match /test/{docId} {
       allow get: if isValidId(docId) && docId == 'connection';
+    }
+
+    // 7. An Lạc Tự real-time multi-user presence (public non-PII appearance & cushion seat)
+    match /temple_presence/{clientId} {
+      allow get: if isValidId(clientId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+
+      allow create: if isValidId(clientId) &&
+        isValidTemplePresence(incoming(), clientId) &&
+        incoming().lastSeen == request.time;
+
+      allow update: if isValidId(clientId) &&
+        isValidTemplePresence(incoming(), clientId) &&
+        incoming().clientId == existing().clientId &&
+        incoming().lastSeen == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'maskedIp',
+          'displayName',
+          'isSignedIn',
+          'serverId',
+          'seatId',
+          'robe',
+          'hair',
+          'haloTier',
+          'nameTheme',
+          'lastSeen'
+        ]);
+
+      allow delete: if isValidId(clientId) && existing().visibility == 'public';
+    }
+
+    // 8. Home Mai Tree public Lì Xì prayer envelopes (verified members only for writes)
+    match /temple_mai_prayers/{prayerId} {
+      allow get: if isValidId(prayerId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+
+      allow create: if isValidId(prayerId) &&
+        isVerifiedUser() &&
+        isValidTempleMaiPrayer(incoming(), prayerId) &&
+        incoming().memberUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow delete: if isValidId(prayerId) && isVerifiedUser() && (
+        isAdmin() || request.auth.uid == existing().memberUid
+      );
+    }
+
+    // 9. Owner-only auto-saved An Lạc Tự progress for verified members
+    match /temple_member_progress/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isVerifiedUser() && existing().uid == request.auth.uid;
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidTempleMemberProgress(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidTempleMemberProgress(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'bows',
+          'incense',
+          'lotuses',
+          'grandCeremonies',
+          'lanterns',
+          'donations',
+          'meritPoints',
+          'dharmaName',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
     }
   }
 }

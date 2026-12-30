@@ -1,17 +1,46 @@
-import { DEFAULT_HOME_SEAT_ID, TEMPLE_SEATS } from '../data/templeSeats';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  where,
+} from 'firebase/firestore';
+import {
+  DEFAULT_HOME_SEAT_ID,
+  DEFAULT_TEMPLE_SERVER_ID,
+  TEMPLE_SEATS,
+  TEMPLE_SERVERS,
+  TEMPLE_SERVER_CAPACITY,
+  TEMPLE_SERVER_IDS,
+} from '../data/templeSeats';
 import type { TempleProgressState } from '../data/templeData';
 import type { ChibiHaloTier, DharmaNameTheme } from '../components/TempleChibiCharacter';
+import {
+  ensureFirebaseReady,
+  getFirebaseAuth,
+  handleFirestoreError,
+  OperationType,
+} from '../firebase';
 
 export interface TempleOccupant {
   clientId: string;
   maskedIp: string;
   displayName: string;
   isSignedIn: boolean;
+  serverId: string;
   seatId: string;
   robe: string;
   hair: string;
   haloTier?: ChibiHaloTier;
   nameTheme?: DharmaNameTheme;
+  lastSeenMs?: number;
 }
 
 export interface MaiPrayerEnvelope {
@@ -27,10 +56,216 @@ export const MAI_TREE_UPDATED_EVENT = 'd25b-mai-tree-updated';
 const MAI_PRAYERS_STORAGE_KEY = 'd25b_mai_tree_prayers_v1';
 const TEMPLE_SESSION_STORAGE_KEY = 'd25b_temple_client_id_v1';
 const TEMPLE_LAST_SEAT_KEY = 'd25b_temple_preferred_seat_v1';
+const TEMPLE_LAST_SERVER_KEY = 'd25b_temple_preferred_server_v1';
 const PUBLIC_IP_CACHE_KEY = 'd25b_detected_public_ip_v1';
 const PUBLIC_IP_CACHE_TTL_MS = 15 * 60 * 1000;
+export const TEMPLE_PRESENCE_TTL_MS = 55_000;
+
+const VALID_SERVER_SET = new Set(TEMPLE_SERVER_IDS);
+const VALID_SEAT_SET = new Set(TEMPLE_SEATS.map((s) => s.id));
+const VALID_ROBE_SET = new Set([
+  'khachVangLai',
+  'soCo',
+  'cuSi',
+  'hoPhap',
+  'truongBan',
+  'saDi',
+  'daiDuc',
+  'thuongToa',
+  'hoaThuong',
+]);
+const VALID_HAIR_SET = new Set(['monk', 'bun', 'bob']);
+const VALID_HALO_SET = new Set<ChibiHaloTier>(['none', 'small', 'medium', 'rainbowLarge']);
+const VALID_THEME_SET = new Set<DharmaNameTheme>([
+  'default',
+  'green',
+  'navy',
+  'brightYellow',
+  'rainbow',
+]);
 
 let inFlightPublicIpPromise: Promise<string | null> | null = null;
+
+function sanitizeId(raw: string, fallback = 'dev-guest'): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+  return cleaned || fallback;
+}
+
+export function sanitizeServerId(serverId?: string): string {
+  if (serverId && VALID_SERVER_SET.has(serverId)) return serverId;
+  return DEFAULT_TEMPLE_SERVER_ID;
+}
+
+function sanitizeSeatId(seatId?: string): string {
+  if (seatId && VALID_SEAT_SET.has(seatId)) return seatId;
+  return DEFAULT_HOME_SEAT_ID;
+}
+
+function sanitizeRobe(robe?: string): string {
+  if (robe && VALID_ROBE_SET.has(robe)) return robe;
+  return 'khachVangLai';
+}
+
+function sanitizeHair(hair?: string): string {
+  if (hair && VALID_HAIR_SET.has(hair)) return hair;
+  return 'monk';
+}
+
+function sanitizeHaloTier(haloTier?: string): ChibiHaloTier {
+  if (haloTier && VALID_HALO_SET.has(haloTier as ChibiHaloTier)) {
+    return haloTier as ChibiHaloTier;
+  }
+  return 'none';
+}
+
+function sanitizeNameTheme(theme?: string): DharmaNameTheme {
+  if (theme && VALID_THEME_SET.has(theme as DharmaNameTheme)) {
+    return theme as DharmaNameTheme;
+  }
+  return 'default';
+}
+
+export function maskIpAddress(ip: string): string {
+  const trimmed = ip.trim();
+  if (!trimmed) return 'Ẩn danh';
+  if (trimmed.includes('.')) {
+    const parts = trimmed.split('.');
+    if (parts.length === 4) {
+      return `${parts[0]}.${parts[1]}.***.${parts[3]}`.slice(0, 48);
+    }
+  }
+  if (trimmed.includes(':')) {
+    const parts = trimmed.split(':').filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[0]}:****:${parts[parts.length - 1]}`.slice(0, 48);
+    }
+  }
+  return (trimmed.slice(0, 8) + '***').slice(0, 48);
+}
+
+function hashStringIndex(input: string, mod: number): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash >>> 0) % Math.max(1, mod);
+}
+
+export function countOccupantsByServer(
+  occupants: TempleOccupant[],
+  excludeClientId?: string
+): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const sid of TEMPLE_SERVER_IDS) {
+    counts[sid] = 0;
+  }
+  for (const occ of occupants) {
+    if (excludeClientId && occ.clientId === excludeClientId) continue;
+    const sid = sanitizeServerId(occ.serverId);
+    counts[sid] = (counts[sid] || 0) + 1;
+  }
+  return counts;
+}
+
+export function pickAvailableSeatForVisitor(
+  clientId: string,
+  ipOrKey: string,
+  occupants: TempleOccupant[],
+  requestedSeatId?: string,
+  targetServerId: string = DEFAULT_TEMPLE_SERVER_ID
+): string {
+  const cleanServerId = sanitizeServerId(targetServerId);
+  const sameServerOthers = occupants.filter(
+    (occ) => occ.clientId !== clientId && sanitizeServerId(occ.serverId) === cleanServerId
+  );
+
+  const occupied = new Set<string>();
+  for (const occ of sameServerOthers) {
+    if (VALID_SEAT_SET.has(occ.seatId)) {
+      occupied.add(occ.seatId);
+    }
+  }
+
+  if (requestedSeatId && VALID_SEAT_SET.has(requestedSeatId) && !occupied.has(requestedSeatId)) {
+    return requestedSeatId;
+  }
+
+  const baseIdx = hashStringIndex(ipOrKey || clientId, TEMPLE_SEATS.length);
+  const masked = maskIpAddress(ipOrKey);
+  const sameMaskedCount = sameServerOthers.filter((occ) => occ.maskedIp === masked).length;
+  const startIdx = (baseIdx + sameMaskedCount * 3) % TEMPLE_SEATS.length;
+
+  for (let step = 0; step < TEMPLE_SEATS.length; step += 1) {
+    const candidate = TEMPLE_SEATS[(startIdx + step) % TEMPLE_SEATS.length].id;
+    if (!occupied.has(candidate)) {
+      return candidate;
+    }
+  }
+  return TEMPLE_SEATS[startIdx]?.id || DEFAULT_HOME_SEAT_ID;
+}
+
+export function pickAvailableServerAndSeat(params: {
+  clientId: string;
+  ipOrKey: string;
+  occupants: TempleOccupant[];
+  preferredServerId?: string;
+  requestedSeatId?: string;
+}): {
+  serverId: string;
+  seatId: string;
+  overflowedFromServerId: string | null;
+} {
+  const preferredServer = sanitizeServerId(params.preferredServerId);
+  const counts = countOccupantsByServer(params.occupants, params.clientId);
+
+  if ((counts[preferredServer] || 0) < TEMPLE_SERVER_CAPACITY) {
+    return {
+      serverId: preferredServer,
+      seatId: pickAvailableSeatForVisitor(
+        params.clientId,
+        params.ipOrKey,
+        params.occupants,
+        params.requestedSeatId,
+        preferredServer
+      ),
+      overflowedFromServerId: null,
+    };
+  }
+
+  // Preferred server is full (20/20) -> automatically spill over to first open backup server
+  for (const candidateServer of TEMPLE_SERVER_IDS) {
+    if ((counts[candidateServer] || 0) < TEMPLE_SERVER_CAPACITY) {
+      return {
+        serverId: candidateServer,
+        seatId: pickAvailableSeatForVisitor(
+          params.clientId,
+          params.ipOrKey,
+          params.occupants,
+          undefined,
+          candidateServer
+        ),
+        overflowedFromServerId: preferredServer,
+      };
+    }
+  }
+
+  // All 100 cushions full -> pick the least crowded server as last resort
+  const leastCrowded = [...TEMPLE_SERVER_IDS].sort(
+    (a, b) => (counts[a] || 0) - (counts[b] || 0)
+  )[0];
+  return {
+    serverId: leastCrowded || DEFAULT_TEMPLE_SERVER_ID,
+    seatId: pickAvailableSeatForVisitor(
+      params.clientId,
+      params.ipOrKey,
+      params.occupants,
+      params.requestedSeatId,
+      leastCrowded || DEFAULT_TEMPLE_SERVER_ID
+    ),
+    overflowedFromServerId: leastCrowded !== preferredServer ? preferredServer : null,
+  };
+}
 
 function isNonLocalIpString(ip: string): boolean {
   const s = ip.trim().toLowerCase();
@@ -80,24 +315,32 @@ async function queryExternalPublicIp(): Promise<string | null> {
     { url: 'https://ipwho.is/?fields=ip,success', pick: (d) => d.ip },
   ];
 
-  for (const provider of providers) {
+  const probeProvider = async (provider: {
+    url: string;
+    pick: (data: Record<string, unknown>) => unknown;
+  }): Promise<string> => {
     const ctrl = new AbortController();
-    const timer = window.setTimeout(() => ctrl.abort(), 2400);
+    const timer = window.setTimeout(() => ctrl.abort(), 2000);
     try {
       const res = await fetch(provider.url, { signal: ctrl.signal, cache: 'no-store' });
-      window.clearTimeout(timer);
-      if (!res.ok) continue;
+      if (!res.ok) throw new Error('HTTP error');
       const json = (await res.json()) as Record<string, unknown>;
-      const candidate = typeof provider.pick(json) === 'string' ? String(provider.pick(json)).trim() : '';
-      if (isNonLocalIpString(candidate)) {
-        setCachedPublicIp(candidate);
-        return candidate;
-      }
-    } catch {
+      const candidate =
+        typeof provider.pick(json) === 'string' ? String(provider.pick(json)).trim() : '';
+      if (!isNonLocalIpString(candidate)) throw new Error('Non-public IP');
+      return candidate;
+    } finally {
       window.clearTimeout(timer);
     }
+  };
+
+  try {
+    const ip = await Promise.any(providers.map((p) => probeProvider(p)));
+    setCachedPublicIp(ip);
+    return ip;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 export async function resolveVisitorPublicIp(): Promise<string | null> {
@@ -107,9 +350,9 @@ export async function resolveVisitorPublicIp(): Promise<string | null> {
 
   inFlightPublicIpPromise = (async () => {
     try {
-      // First check if our own backend already sees a non-loopback public IP from Cloud Run/CDN headers
       const serverCheck = await fetch('/api/client-ip', { cache: 'no-store' });
-      if (serverCheck.ok) {
+      const contentType = serverCheck.headers.get('content-type') || '';
+      if (serverCheck.ok && contentType.includes('application/json')) {
         const info = (await serverCheck.json()) as { ip?: string; isPublic?: boolean };
         if (info.ip && info.isPublic && isNonLocalIpString(info.ip)) {
           setCachedPublicIp(info.ip);
@@ -131,19 +374,45 @@ export async function resolveVisitorPublicIp(): Promise<string | null> {
 export function getOrCreateTempleClientId(): string {
   try {
     const existing = sessionStorage.getItem(TEMPLE_SESSION_STORAGE_KEY);
-    if (existing && existing.trim()) return existing;
-    const generated = `dev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    if (existing && /^[a-zA-Z0-9_-]{4,80}$/.test(existing.trim())) {
+      return existing.trim();
+    }
+    const generated = sanitizeId(
+      `dev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    );
     sessionStorage.setItem(TEMPLE_SESSION_STORAGE_KEY, generated);
     return generated;
   } catch {
-    return `dev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    return sanitizeId(`dev-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  }
+}
+
+export function getSavedTempleServerId(): string {
+  try {
+    const saved = sessionStorage.getItem(TEMPLE_LAST_SERVER_KEY);
+    if (saved && VALID_SERVER_SET.has(saved)) {
+      return saved;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_TEMPLE_SERVER_ID;
+}
+
+export function saveTempleServerId(serverId: string): void {
+  try {
+    if (VALID_SERVER_SET.has(serverId)) {
+      sessionStorage.setItem(TEMPLE_LAST_SERVER_KEY, serverId);
+    }
+  } catch {
+    // ignore storage errors
   }
 }
 
 export function getSavedTempleSeatId(): string | undefined {
   try {
     const saved = sessionStorage.getItem(TEMPLE_LAST_SEAT_KEY);
-    if (saved && TEMPLE_SEATS.some((s) => s.id === saved)) {
+    if (saved && VALID_SEAT_SET.has(saved)) {
       return saved;
     }
   } catch {
@@ -154,9 +423,122 @@ export function getSavedTempleSeatId(): string | undefined {
 
 export function saveTempleSeatId(seatId: string): void {
   try {
-    sessionStorage.setItem(TEMPLE_LAST_SEAT_KEY, seatId);
+    if (VALID_SEAT_SET.has(seatId)) {
+      sessionStorage.setItem(TEMPLE_LAST_SEAT_KEY, seatId);
+    }
   } catch {
     // ignore storage errors
+  }
+}
+
+interface FirestorePresenceDoc {
+  clientId?: string;
+  maskedIp?: string;
+  displayName?: string;
+  isSignedIn?: boolean;
+  serverId?: string;
+  seatId?: string;
+  robe?: string;
+  hair?: string;
+  haloTier?: string;
+  nameTheme?: string;
+  visibility?: string;
+  lastSeen?: Timestamp | null;
+}
+
+function parseActiveFirestoreOccupants(
+  docs: Array<{ id: string; data: () => FirestorePresenceDoc }>,
+  nowMs: number
+): TempleOccupant[] {
+  const active: TempleOccupant[] = [];
+  for (const snapDoc of docs) {
+    const data = snapDoc.data();
+    const cid = sanitizeId(data.clientId || snapDoc.id);
+    // When serverTimestamp() is pending locally, lastSeen is null for ~100ms — treat as active now
+    const lastSeenMs = data.lastSeen?.toMillis ? data.lastSeen.toMillis() : nowMs;
+    if (nowMs - lastSeenMs > TEMPLE_PRESENCE_TTL_MS) {
+      continue;
+    }
+    active.push({
+      clientId: cid,
+      maskedIp: (data.maskedIp || 'Ẩn danh').slice(0, 48),
+      displayName: (data.displayName || 'Khách Vãng Lai').slice(0, 42),
+      isSignedIn: Boolean(data.isSignedIn),
+      serverId: sanitizeServerId(data.serverId),
+      seatId: sanitizeSeatId(data.seatId),
+      robe: sanitizeRobe(data.robe),
+      hair: sanitizeHair(data.hair),
+      haloTier: sanitizeHaloTier(data.haloTier),
+      nameTheme: sanitizeNameTheme(data.nameTheme),
+      lastSeenMs,
+    });
+  }
+  return active;
+}
+
+async function upsertFirestorePresence(params: {
+  clientId: string;
+  maskedIp: string;
+  displayName: string;
+  isSignedIn: boolean;
+  serverId: string;
+  seatId: string;
+  robe: string;
+  hair: string;
+  haloTier: ChibiHaloTier;
+  nameTheme: DharmaNameTheme;
+}): Promise<void> {
+  const { db } = await ensureFirebaseReady();
+  const cleanId = sanitizeId(params.clientId);
+  const path = `temple_presence/${cleanId}`;
+  try {
+    await setDoc(doc(db, 'temple_presence', cleanId), {
+      clientId: cleanId,
+      maskedIp: (params.maskedIp || 'Ẩn danh').slice(0, 48) || 'Ẩn danh',
+      displayName: params.displayName.trim().slice(0, 42) || 'Khách Vãng Lai',
+      isSignedIn: Boolean(params.isSignedIn),
+      serverId: sanitizeServerId(params.serverId),
+      seatId: sanitizeSeatId(params.seatId),
+      robe: sanitizeRobe(params.robe),
+      hair: sanitizeHair(params.hair),
+      haloTier: sanitizeHaloTier(params.haloTier),
+      nameTheme: sanitizeNameTheme(params.nameTheme),
+      visibility: 'public',
+      lastSeen: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function subscribeFirestoreTemplePresence(
+  onOccupants: (occupants: TempleOccupant[]) => void,
+  onError?: (err: unknown) => void
+): Promise<(() => void) | null> {
+  try {
+    const { db } = await ensureFirebaseReady();
+    const path = 'temple_presence';
+    const q = query(
+      collection(db, path),
+      where('visibility', '==', 'public'),
+      limit(120)
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = parseActiveFirestoreOccupants(
+          snap.docs as Array<{ id: string; data: () => FirestorePresenceDoc }>,
+          Date.now()
+        );
+        onOccupants(list);
+      },
+      (error) => {
+        if (onError) onError(error);
+        else handleFirestoreError(error, OperationType.LIST, path);
+      }
+    );
+  } catch {
+    return null;
   }
 }
 
@@ -164,6 +546,7 @@ export async function joinTemplePresence(params: {
   clientId: string;
   displayName: string;
   isSignedIn: boolean;
+  requestedServerId?: string;
   requestedSeatId?: string;
   robe?: string;
   hair?: string;
@@ -172,10 +555,94 @@ export async function joinTemplePresence(params: {
 }): Promise<{
   ip: string;
   maskedIp: string;
+  assignedServerId: string;
   assignedSeatId: string;
+  overflowedFromServerId: string | null;
   occupants: TempleOccupant[];
+  mode: 'firestore' | 'server' | 'offline';
 }> {
+  const cleanId = sanitizeId(params.clientId);
+  const preferredServerId = sanitizeServerId(params.requestedServerId || getSavedTempleServerId());
   const clientPublicIp = await resolveVisitorPublicIp();
+  const displayIp = clientPublicIp || 'Không rõ IP';
+  const maskedIp = clientPublicIp ? maskIpAddress(clientPublicIp) : 'Ẩn danh';
+
+  // 1) Primary cross-machine real-time Firestore presence (shared across all servers & machines)
+  try {
+    const { db } = await ensureFirebaseReady();
+    const path = 'temple_presence';
+    let activeOccupants: TempleOccupant[] = [];
+    try {
+      const snap = await getDocs(
+        query(collection(db, path), where('visibility', '==', 'public'), limit(120))
+      );
+      activeOccupants = parseActiveFirestoreOccupants(
+        snap.docs as Array<{ id: string; data: () => FirestorePresenceDoc }>,
+        Date.now()
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+
+    const picked = pickAvailableServerAndSeat({
+      clientId: cleanId,
+      ipOrKey: clientPublicIp || cleanId,
+      occupants: activeOccupants,
+      preferredServerId,
+      requestedSeatId: params.requestedSeatId,
+    });
+
+    const selfOcc: TempleOccupant = {
+      clientId: cleanId,
+      maskedIp,
+      displayName: params.displayName.trim().slice(0, 42) || 'Khách Vãng Lai',
+      isSignedIn: Boolean(params.isSignedIn),
+      serverId: picked.serverId,
+      seatId: picked.seatId,
+      robe: sanitizeRobe(params.robe),
+      hair: sanitizeHair(params.hair),
+      haloTier: sanitizeHaloTier(params.haloTier),
+      nameTheme: sanitizeNameTheme(params.nameTheme),
+      lastSeenMs: Date.now(),
+    };
+
+    await upsertFirestorePresence({
+      clientId: cleanId,
+      maskedIp,
+      displayName: selfOcc.displayName,
+      isSignedIn: selfOcc.isSignedIn,
+      serverId: picked.serverId,
+      seatId: picked.seatId,
+      robe: selfOcc.robe,
+      hair: selfOcc.hair,
+      haloTier: selfOcc.haloTier || 'none',
+      nameTheme: selfOcc.nameTheme || 'default',
+    });
+
+    saveTempleServerId(picked.serverId);
+    saveTempleSeatId(picked.seatId);
+    const merged = [
+      ...activeOccupants.filter((o) => o.clientId !== cleanId),
+      selfOcc,
+    ];
+    return {
+      ip: displayIp,
+      maskedIp,
+      assignedServerId: picked.serverId,
+      assignedSeatId: picked.seatId,
+      overflowedFromServerId: picked.overflowedFromServerId,
+      occupants: merged,
+      mode: 'firestore',
+    };
+  } catch (err) {
+    // Only fall back cleanly when Firebase itself is not configured/offline
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('Missing or insufficient permissions') || msg.includes('PERMISSION_DENIED')) {
+      throw err;
+    }
+  }
+
+  // 2) Express server presence fallback (local dev without Firebase configured)
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (clientPublicIp) headers['X-Client-Public-IP'] = clientPublicIp;
@@ -183,28 +650,46 @@ export async function joinTemplePresence(params: {
     const res = await fetch('/api/temple/presence/join', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ ...params, clientPublicIp }),
+      body: JSON.stringify({
+        ...params,
+        clientId: cleanId,
+        requestedServerId: preferredServerId,
+        clientPublicIp,
+      }),
     });
-    if (res.ok) {
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
       const data = (await res.json()) as {
         ip: string;
         maskedIp: string;
+        assignedServerId?: string;
         assignedSeatId: string;
+        overflowedFromServerId?: string | null;
         occupants: TempleOccupant[];
       };
+      const resolvedServer = sanitizeServerId(data.assignedServerId || preferredServerId);
+      saveTempleServerId(resolvedServer);
       saveTempleSeatId(data.assignedSeatId);
-      return data;
+      return {
+        ...data,
+        assignedServerId: resolvedServer,
+        overflowedFromServerId: data.overflowedFromServerId ?? null,
+        mode: 'server',
+      };
     }
   } catch {
     // Fall back to deterministic client-only seat
   }
-  const fallbackSeat = params.requestedSeatId || getSavedTempleSeatId() || DEFAULT_HOME_SEAT_ID;
-  const fallbackIp = clientPublicIp || 'Không rõ IP';
+
+  const fallbackSeat = sanitizeSeatId(params.requestedSeatId || getSavedTempleSeatId());
   return {
-    ip: fallbackIp,
-    maskedIp: fallbackIp,
+    ip: displayIp,
+    maskedIp,
+    assignedServerId: preferredServerId,
     assignedSeatId: fallbackSeat,
+    overflowedFromServerId: null,
     occupants: [],
+    mode: 'offline',
   };
 }
 
@@ -219,7 +704,8 @@ export async function fetchTemplePresence(): Promise<{
       cache: 'no-store',
       headers: clientPublicIp ? { 'X-Client-Public-IP': clientPublicIp } : undefined,
     });
-    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) return null;
     return (await res.json()) as {
       ip: string;
       maskedIp: string;
@@ -232,6 +718,7 @@ export async function fetchTemplePresence(): Promise<{
 
 export async function changeTempleSeat(params: {
   clientId: string;
+  serverId?: string;
   seatId: string;
   displayName: string;
   isSignedIn: boolean;
@@ -242,10 +729,90 @@ export async function changeTempleSeat(params: {
 }): Promise<{
   ok: boolean;
   error?: string;
+  assignedServerId?: string;
   assignedSeatId?: string;
   occupants?: TempleOccupant[];
 }> {
+  const cleanId = sanitizeId(params.clientId);
+  const targetServerId = sanitizeServerId(params.serverId || getSavedTempleServerId());
+  const targetSeatId = sanitizeSeatId(params.seatId);
   const clientPublicIp = await resolveVisitorPublicIp();
+  const maskedIp = clientPublicIp ? maskIpAddress(clientPublicIp) : 'Ẩn danh';
+
+  // 1) Firestore seat move (collision checked strictly inside targetServerId)
+  try {
+    const { db } = await ensureFirebaseReady();
+    const path = 'temple_presence';
+    let activeOccupants: TempleOccupant[] = [];
+    try {
+      const snap = await getDocs(
+        query(collection(db, path), where('visibility', '==', 'public'), limit(120))
+      );
+      activeOccupants = parseActiveFirestoreOccupants(
+        snap.docs as Array<{ id: string; data: () => FirestorePresenceDoc }>,
+        Date.now()
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+
+    const takenByOther = activeOccupants.some(
+      (o) =>
+        sanitizeServerId(o.serverId) === targetServerId &&
+        o.seatId === targetSeatId &&
+        o.clientId !== cleanId
+    );
+    if (takenByOther) {
+      return {
+        ok: false,
+        error: 'Đệm ngồi này đã có người khác ngồi. Vui lòng chọn đệm trống hoặc đổi kênh khác.',
+        occupants: activeOccupants,
+      };
+    }
+
+    const selfOcc: TempleOccupant = {
+      clientId: cleanId,
+      maskedIp,
+      displayName: params.displayName.trim().slice(0, 42) || 'Khách Vãng Lai',
+      isSignedIn: Boolean(params.isSignedIn),
+      serverId: targetServerId,
+      seatId: targetSeatId,
+      robe: sanitizeRobe(params.robe),
+      hair: sanitizeHair(params.hair),
+      haloTier: sanitizeHaloTier(params.haloTier),
+      nameTheme: sanitizeNameTheme(params.nameTheme),
+      lastSeenMs: Date.now(),
+    };
+
+    await upsertFirestorePresence({
+      clientId: cleanId,
+      maskedIp,
+      displayName: selfOcc.displayName,
+      isSignedIn: selfOcc.isSignedIn,
+      serverId: targetServerId,
+      seatId: targetSeatId,
+      robe: selfOcc.robe,
+      hair: selfOcc.hair,
+      haloTier: selfOcc.haloTier || 'none',
+      nameTheme: selfOcc.nameTheme || 'default',
+    });
+
+    saveTempleServerId(targetServerId);
+    saveTempleSeatId(targetSeatId);
+    return {
+      ok: true,
+      assignedServerId: targetServerId,
+      assignedSeatId: targetSeatId,
+      occupants: [...activeOccupants.filter((o) => o.clientId !== cleanId), selfOcc],
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('Missing or insufficient permissions') || msg.includes('PERMISSION_DENIED')) {
+      throw err;
+    }
+  }
+
+  // 2) Express server fallback
   try {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (clientPublicIp) headers['X-Client-Public-IP'] = clientPublicIp;
@@ -253,11 +820,24 @@ export async function changeTempleSeat(params: {
     const res = await fetch('/api/temple/presence/seat', {
       method: 'POST',
       headers,
-      body: JSON.stringify({ ...params, clientPublicIp }),
+      body: JSON.stringify({
+        ...params,
+        clientId: cleanId,
+        serverId: targetServerId,
+        seatId: targetSeatId,
+        clientPublicIp,
+      }),
     });
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      saveTempleServerId(targetServerId);
+      saveTempleSeatId(targetSeatId);
+      return { ok: true, assignedServerId: targetServerId, assignedSeatId: targetSeatId };
+    }
     const payload = (await res.json()) as {
       ok?: boolean;
       error?: string;
+      assignedServerId?: string;
       assignedSeatId?: string;
       occupants?: TempleOccupant[];
     };
@@ -268,23 +848,193 @@ export async function changeTempleSeat(params: {
         occupants: payload.occupants,
       };
     }
+    saveTempleServerId(payload.assignedServerId || targetServerId);
     if (payload.assignedSeatId) {
       saveTempleSeatId(payload.assignedSeatId);
     }
     return {
       ok: true,
+      assignedServerId: payload.assignedServerId || targetServerId,
       assignedSeatId: payload.assignedSeatId,
       occupants: payload.occupants,
     };
   } catch {
-    saveTempleSeatId(params.seatId);
-    return { ok: true, assignedSeatId: params.seatId };
+    saveTempleServerId(targetServerId);
+    saveTempleSeatId(targetSeatId);
+    return { ok: true, assignedServerId: targetServerId, assignedSeatId: targetSeatId };
   }
 }
 
-export function leaveTemplePresence(clientId: string): void {
+export async function switchTempleServer(params: {
+  clientId: string;
+  targetServerId: string;
+  preferredSeatId?: string;
+  displayName: string;
+  isSignedIn: boolean;
+  robe?: string;
+  hair?: string;
+  haloTier?: ChibiHaloTier;
+  nameTheme?: DharmaNameTheme;
+}): Promise<{
+  ok: boolean;
+  error?: string;
+  assignedServerId?: string;
+  assignedSeatId?: string;
+  occupants?: TempleOccupant[];
+}> {
+  const cleanId = sanitizeId(params.clientId);
+  const targetServerId = sanitizeServerId(params.targetServerId);
+  const clientPublicIp = await resolveVisitorPublicIp();
+  const maskedIp = clientPublicIp ? maskIpAddress(clientPublicIp) : 'Ẩn danh';
+
+  // 1) Firestore live capacity check & move
   try {
-    const body = JSON.stringify({ clientId });
+    const { db } = await ensureFirebaseReady();
+    const path = 'temple_presence';
+    let activeOccupants: TempleOccupant[] = [];
+    try {
+      const snap = await getDocs(
+        query(collection(db, path), where('visibility', '==', 'public'), limit(120))
+      );
+      activeOccupants = parseActiveFirestoreOccupants(
+        snap.docs as Array<{ id: string; data: () => FirestorePresenceDoc }>,
+        Date.now()
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+
+    const counts = countOccupantsByServer(activeOccupants, cleanId);
+    if ((counts[targetServerId] || 0) >= TEMPLE_SERVER_CAPACITY) {
+      const openAlt = TEMPLE_SERVER_IDS.find(
+        (sid) => sid !== targetServerId && (counts[sid] || 0) < TEMPLE_SERVER_CAPACITY
+      );
+      const altName = TEMPLE_SERVERS.find((s) => s.id === openAlt)?.name;
+      return {
+        ok: false,
+        error: openAlt && altName
+          ? `Kênh này đã kín ${TEMPLE_SERVER_CAPACITY}/${TEMPLE_SERVER_CAPACITY} chỗ. Bạn có thể chọn ${altName}.`
+          : 'Kênh này đã kín hết chỗ ngồi. Vui lòng chọn kênh khác.',
+        occupants: activeOccupants,
+      };
+    }
+
+    const assignedSeatId = pickAvailableSeatForVisitor(
+      cleanId,
+      clientPublicIp || cleanId,
+      activeOccupants,
+      params.preferredSeatId,
+      targetServerId
+    );
+
+    const selfOcc: TempleOccupant = {
+      clientId: cleanId,
+      maskedIp,
+      displayName: params.displayName.trim().slice(0, 42) || 'Khách Vãng Lai',
+      isSignedIn: Boolean(params.isSignedIn),
+      serverId: targetServerId,
+      seatId: assignedSeatId,
+      robe: sanitizeRobe(params.robe),
+      hair: sanitizeHair(params.hair),
+      haloTier: sanitizeHaloTier(params.haloTier),
+      nameTheme: sanitizeNameTheme(params.nameTheme),
+      lastSeenMs: Date.now(),
+    };
+
+    await upsertFirestorePresence({
+      clientId: cleanId,
+      maskedIp,
+      displayName: selfOcc.displayName,
+      isSignedIn: selfOcc.isSignedIn,
+      serverId: targetServerId,
+      seatId: assignedSeatId,
+      robe: selfOcc.robe,
+      hair: selfOcc.hair,
+      haloTier: selfOcc.haloTier || 'none',
+      nameTheme: selfOcc.nameTheme || 'default',
+    });
+
+    saveTempleServerId(targetServerId);
+    saveTempleSeatId(assignedSeatId);
+    return {
+      ok: true,
+      assignedServerId: targetServerId,
+      assignedSeatId,
+      occupants: [...activeOccupants.filter((o) => o.clientId !== cleanId), selfOcc],
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('Missing or insufficient permissions') || msg.includes('PERMISSION_DENIED')) {
+      throw err;
+    }
+  }
+
+  // 2) Express server fallback
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (clientPublicIp) headers['X-Client-Public-IP'] = clientPublicIp;
+
+    const res = await fetch('/api/temple/presence/server', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        ...params,
+        clientId: cleanId,
+        targetServerId,
+        clientPublicIp,
+      }),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        assignedServerId?: string;
+        assignedSeatId?: string;
+        occupants?: TempleOccupant[];
+      };
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: payload.error || 'Kênh này đã hết chỗ.',
+          occupants: payload.occupants,
+        };
+      }
+      const nextServer = sanitizeServerId(payload.assignedServerId || targetServerId);
+      const nextSeat = sanitizeSeatId(payload.assignedSeatId || params.preferredSeatId);
+      saveTempleServerId(nextServer);
+      saveTempleSeatId(nextSeat);
+      return {
+        ok: true,
+        assignedServerId: nextServer,
+        assignedSeatId: nextSeat,
+        occupants: payload.occupants,
+      };
+    }
+  } catch {
+    // offline fallback
+  }
+
+  const fallbackSeat = sanitizeSeatId(params.preferredSeatId);
+  saveTempleServerId(targetServerId);
+  saveTempleSeatId(fallbackSeat);
+  return {
+    ok: true,
+    assignedServerId: targetServerId,
+    assignedSeatId: fallbackSeat,
+  };
+}
+
+export function leaveTemplePresence(clientId: string): void {
+  const cleanId = sanitizeId(clientId);
+  void ensureFirebaseReady()
+    .then(({ db }) => deleteDoc(doc(db, 'temple_presence', cleanId)))
+    .catch(() => {
+      // Best-effort presence cleanup on unmount/unload
+    });
+
+  try {
+    const body = JSON.stringify({ clientId: cleanId });
     if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
       const blob = new Blob([body], { type: 'application/json' });
       navigator.sendBeacon('/api/temple/presence/leave', blob);
@@ -322,22 +1072,116 @@ function saveLocalMaiTreePrayers(items: MaiPrayerEnvelope[]): void {
   }
 }
 
+function mergePrayerEnvelopes(
+  primary: MaiPrayerEnvelope[],
+  secondary: MaiPrayerEnvelope[]
+): MaiPrayerEnvelope[] {
+  const mergedMap = new Map<string, MaiPrayerEnvelope>();
+  [...primary, ...secondary].forEach((item) => {
+    if (item && item.id && !mergedMap.has(item.id)) {
+      mergedMap.set(item.id, item);
+    }
+  });
+  return Array.from(mergedMap.values())
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+    .slice(0, 24);
+}
+
+interface FirestoreMaiPrayerDoc {
+  id?: string;
+  author?: string;
+  wish?: string;
+  memberUid?: string;
+  branchIndex?: number;
+  visibility?: string;
+  createdAt?: Timestamp | null;
+}
+
+export function subscribeMaiTreePrayers(
+  onData: (prayers: MaiPrayerEnvelope[]) => void
+): () => void {
+  let active = true;
+  let unsubscribeInner: (() => void) | null = null;
+
+  void ensureFirebaseReady()
+    .then(({ db }) => {
+      if (!active) return;
+      const path = 'temple_mai_prayers';
+      const q = query(collection(db, path), where('visibility', '==', 'public'), limit(24));
+      unsubscribeInner = onSnapshot(
+        q,
+        (snap) => {
+          const remote = snap.docs.map((d) => {
+            const raw = d.data() as FirestoreMaiPrayerDoc;
+            const createdIso = raw.createdAt?.toDate
+              ? raw.createdAt.toDate().toISOString()
+              : new Date().toISOString();
+            return {
+              id: raw.id || d.id,
+              author: (raw.author || 'Thành viên D25B').slice(0, 42),
+              wish: (raw.wish || '').slice(0, 160),
+              memberUid: raw.memberUid || '',
+              branchIndex:
+                typeof raw.branchIndex === 'number'
+                  ? Math.max(0, Math.min(15, Math.floor(raw.branchIndex)))
+                  : 0,
+              createdAt: createdIso,
+            };
+          });
+          const merged = mergePrayerEnvelopes(remote, loadLocalMaiTreePrayers());
+          saveLocalMaiTreePrayers(merged);
+          onData(merged);
+        },
+        (error) => {
+          handleFirestoreError(error, OperationType.LIST, path);
+        }
+      );
+    })
+    .catch(() => {
+      // Fall back to existing server/local sync
+    });
+
+  return () => {
+    active = false;
+    unsubscribeInner?.();
+  };
+}
+
 export async function fetchMaiTreePrayers(): Promise<MaiPrayerEnvelope[]> {
   const local = loadLocalMaiTreePrayers();
+  try {
+    const { db } = await ensureFirebaseReady();
+    const path = 'temple_mai_prayers';
+    const snap = await getDocs(
+      query(collection(db, path), where('visibility', '==', 'public'), limit(24))
+    );
+    const remote = snap.docs.map((d) => {
+      const raw = d.data() as FirestoreMaiPrayerDoc;
+      return {
+        id: raw.id || d.id,
+        author: (raw.author || 'Thành viên D25B').slice(0, 42),
+        wish: (raw.wish || '').slice(0, 160),
+        memberUid: raw.memberUid || '',
+        branchIndex:
+          typeof raw.branchIndex === 'number'
+            ? Math.max(0, Math.min(15, Math.floor(raw.branchIndex)))
+            : 0,
+        createdAt: raw.createdAt?.toDate ? raw.createdAt.toDate().toISOString() : new Date().toISOString(),
+      };
+    });
+    const merged = mergePrayerEnvelopes(remote, local);
+    saveLocalMaiTreePrayers(merged);
+    return merged;
+  } catch {
+    // Fall through to Express endpoint
+  }
+
   try {
     const res = await fetch('/api/temple/mai-prayers', { cache: 'no-store' });
     if (!res.ok) return local;
     const data = (await res.json()) as { prayers?: MaiPrayerEnvelope[] };
     const remote = Array.isArray(data.prayers) ? data.prayers : [];
-    const mergedMap = new Map<string, MaiPrayerEnvelope>();
-    [...remote, ...local].forEach((item) => {
-      if (item && item.id && !mergedMap.has(item.id)) {
-        mergedMap.set(item.id, item);
-      }
-    });
-    const merged = Array.from(mergedMap.values())
-      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-      .slice(0, 24);
+    const merged = mergePrayerEnvelopes(remote, local);
     saveLocalMaiTreePrayers(merged);
     return merged;
   } catch {
@@ -354,7 +1198,9 @@ export async function packagePrayerToMaiTree(params: {
   wish: string;
   memberUid: string;
 }): Promise<MaiPrayerEnvelope | null> {
-  if (!params.memberUid.trim()) return null;
+  const cleanUid = params.memberUid.trim();
+  const cleanWish = params.wish.trim().slice(0, 160);
+  if (!cleanUid || cleanWish.length < 4) return null;
 
   const existingLocal = loadLocalMaiTreePrayers();
   const usedBranches = new Set(existingLocal.map((e) => e.branchIndex));
@@ -367,15 +1213,43 @@ export async function packagePrayerToMaiTree(params: {
     }
   }
 
+  const prayerId = sanitizeId(`lixi-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
   let created: MaiPrayerEnvelope = {
-    id: `lixi-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    author: params.author.trim() || 'Thành viên D25B',
-    wish: params.wish.trim().slice(0, 160),
-    memberUid: params.memberUid.trim(),
+    id: prayerId,
+    author: params.author.trim().slice(0, 42) || 'Thành viên D25B',
+    wish: cleanWish,
+    memberUid: cleanUid.slice(0, 128),
     branchIndex,
     createdAt: new Date().toISOString(),
   };
 
+  // 1) Sync directly to Firestore when signed-in & email verified
+  try {
+    const { db, auth } = await ensureFirebaseReady();
+    if (auth.currentUser?.uid === cleanUid && auth.currentUser?.emailVerified) {
+      const path = `temple_mai_prayers/${prayerId}`;
+      try {
+        await setDoc(doc(db, 'temple_mai_prayers', prayerId), {
+          id: prayerId,
+          author: created.author,
+          wish: created.wish,
+          memberUid: cleanUid,
+          branchIndex,
+          visibility: 'public',
+          createdAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, path);
+      }
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('Missing or insufficient permissions') || msg.includes('PERMISSION_DENIED')) {
+      throw err;
+    }
+  }
+
+  // 2) Also mirror to Express endpoint if available
   try {
     const res = await fetch('/api/temple/mai-prayers', {
       method: 'POST',
@@ -393,15 +1267,15 @@ export async function packagePrayerToMaiTree(params: {
       };
       if (data.envelope) created = data.envelope;
       if (Array.isArray(data.prayers)) {
-        saveLocalMaiTreePrayers(data.prayers);
+        saveLocalMaiTreePrayers(mergePrayerEnvelopes(data.prayers, [created]));
         return created;
       }
     }
   } catch {
-    // Fallback cleanly to local sync
+    // Fallback cleanly to local/Firestore sync
   }
 
-  const next = [created, ...existingLocal.filter((e) => e.id !== created.id)].slice(0, 24);
+  const next = mergePrayerEnvelopes([created], existingLocal);
   saveLocalMaiTreePrayers(next);
   return created;
 }
@@ -474,7 +1348,8 @@ export async function fetchFortuneStatus(): Promise<FortuneCooldownStatus> {
       cache: 'no-store',
       headers: clientPublicIp ? { 'X-Client-Public-IP': clientPublicIp } : undefined,
     });
-    if (res.ok) {
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
       const data = (await res.json()) as Partial<FortuneCooldownStatus>;
       const nextAllowedAt =
         typeof data.nextAllowedAt === 'number' ? data.nextAllowedAt : null;
@@ -515,43 +1390,46 @@ export async function drawFortuneByIp(excludeNumber?: number): Promise<FortuneDr
       headers,
       body: JSON.stringify({ excludeNumber, clientPublicIp }),
     });
-    const data = (await res.json()) as Partial<FortuneDrawResult>;
-    const nextAllowedAt =
-      typeof data.nextAllowedAt === 'number' ? data.nextAllowedAt : null;
-    const remainingMs =
-      typeof data.remainingMs === 'number' ? Math.max(0, data.remainingMs) : 0;
-    const hexagramNumber =
-      typeof data.hexagramNumber === 'number'
-        ? data.hexagramNumber
-        : typeof data.lastHexagramNumber === 'number'
-          ? data.lastHexagramNumber
-          : null;
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const data = (await res.json()) as Partial<FortuneDrawResult>;
+      const nextAllowedAt =
+        typeof data.nextAllowedAt === 'number' ? data.nextAllowedAt : null;
+      const remainingMs =
+        typeof data.remainingMs === 'number' ? Math.max(0, data.remainingMs) : 0;
+      const hexagramNumber =
+        typeof data.hexagramNumber === 'number'
+          ? data.hexagramNumber
+          : typeof data.lastHexagramNumber === 'number'
+            ? data.lastHexagramNumber
+            : null;
 
-    if (nextAllowedAt) {
-      writeLocalFortuneCooldown(nextAllowedAt, hexagramNumber);
-    }
+      if (nextAllowedAt) {
+        writeLocalFortuneCooldown(nextAllowedAt, hexagramNumber);
+      }
 
-    if (res.status === 429) {
-      return {
-        ok: false,
-        canShake: false,
-        nextAllowedAt,
-        remainingMs,
-        lastHexagramNumber:
-          typeof data.lastHexagramNumber === 'number' ? data.lastHexagramNumber : null,
-        hexagramNumber: null,
-      };
-    }
+      if (res.status === 429) {
+        return {
+          ok: false,
+          canShake: false,
+          nextAllowedAt,
+          remainingMs,
+          lastHexagramNumber:
+            typeof data.lastHexagramNumber === 'number' ? data.lastHexagramNumber : null,
+          hexagramNumber: null,
+        };
+      }
 
-    if (res.ok && hexagramNumber !== null) {
-      return {
-        ok: true,
-        canShake: false,
-        nextAllowedAt,
-        remainingMs,
-        lastHexagramNumber: hexagramNumber,
-        hexagramNumber,
-      };
+      if (res.ok && hexagramNumber !== null) {
+        return {
+          ok: true,
+          canShake: false,
+          nextAllowedAt,
+          remainingMs,
+          lastHexagramNumber: hexagramNumber,
+          hexagramNumber,
+        };
+      }
     }
   } catch {
     // Offline fallback respecting local cooldown
@@ -586,22 +1464,82 @@ export async function drawFortuneByIp(excludeNumber?: number): Promise<FortuneDr
   };
 }
 
+function clampMetric(val: unknown): number {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Math.min(1_000_000, Math.floor(n));
+}
+
 export async function fetchMemberTempleProgress(
   uid: string
 ): Promise<TempleProgressState | null> {
   const cleanUid = uid.trim();
   if (!cleanUid) return null;
+
+  let firestoreProgress: TempleProgressState | null = null;
+  try {
+    const { db, auth } = await ensureFirebaseReady();
+    if (auth.currentUser?.uid === cleanUid && auth.currentUser?.emailVerified) {
+      const path = `temple_member_progress/${cleanUid}`;
+      try {
+        const snap = await getDoc(doc(db, 'temple_member_progress', cleanUid));
+        if (snap.exists()) {
+          const d = snap.data() as Record<string, unknown>;
+          firestoreProgress = {
+            bows: clampMetric(d.bows),
+            incense: clampMetric(d.incense),
+            lotuses: clampMetric(d.lotuses),
+            grandCeremonies: clampMetric(d.grandCeremonies),
+            lanterns: clampMetric(d.lanterns),
+            donations: clampMetric(d.donations),
+            meritPoints: clampMetric(d.meritPoints),
+            dharmaName: typeof d.dharmaName === 'string' ? d.dharmaName.slice(0, 28) : '',
+            recentWishes: [],
+          };
+        }
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (!msg.includes('offline') && !msg.includes('unavailable')) {
+          handleFirestoreError(error, OperationType.GET, path);
+        }
+      }
+    }
+  } catch {
+    // Fall back to server endpoint
+  }
+
+  let serverProgress: TempleProgressState | null = null;
   try {
     const res = await fetch(
       `/api/temple/member-progress?uid=${encodeURIComponent(cleanUid)}`,
       { cache: 'no-store' }
     );
-    if (!res.ok) return null;
-    const data = (await res.json()) as { progress?: TempleProgressState | null };
-    return data.progress ?? null;
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const data = (await res.json()) as { progress?: TempleProgressState | null };
+      serverProgress = data.progress ?? null;
+    }
   } catch {
-    return null;
+    // ignore fetch error
   }
+
+  if (firestoreProgress && serverProgress) {
+    return {
+      bows: Math.max(firestoreProgress.bows, serverProgress.bows),
+      incense: Math.max(firestoreProgress.incense, serverProgress.incense),
+      lotuses: Math.max(firestoreProgress.lotuses, serverProgress.lotuses),
+      grandCeremonies: Math.max(
+        firestoreProgress.grandCeremonies,
+        serverProgress.grandCeremonies
+      ),
+      lanterns: Math.max(firestoreProgress.lanterns, serverProgress.lanterns),
+      donations: Math.max(firestoreProgress.donations, serverProgress.donations),
+      meritPoints: Math.max(firestoreProgress.meritPoints, serverProgress.meritPoints),
+      dharmaName: firestoreProgress.dharmaName || serverProgress.dharmaName,
+      recentWishes: serverProgress.recentWishes || [],
+    };
+  }
+  return firestoreProgress ?? serverProgress;
 }
 
 export async function saveMemberTempleProgress(
@@ -610,15 +1548,44 @@ export async function saveMemberTempleProgress(
 ): Promise<boolean> {
   const cleanUid = uid.trim();
   if (!cleanUid) return false;
+
+  let savedToFirestore = false;
+  try {
+    const { db } = await ensureFirebaseReady();
+    const auth = getFirebaseAuth();
+    if (auth.currentUser?.uid === cleanUid && auth.currentUser?.emailVerified) {
+      const path = `temple_member_progress/${cleanUid}`;
+      try {
+        await setDoc(doc(db, 'temple_member_progress', cleanUid), {
+          uid: cleanUid,
+          bows: clampMetric(progress.bows),
+          incense: clampMetric(progress.incense),
+          lotuses: clampMetric(progress.lotuses),
+          grandCeremonies: clampMetric(progress.grandCeremonies),
+          lanterns: clampMetric(progress.lanterns),
+          donations: clampMetric(progress.donations),
+          meritPoints: clampMetric(progress.meritPoints),
+          dharmaName: (progress.dharmaName || '').slice(0, 28),
+          updatedAt: serverTimestamp(),
+        });
+        savedToFirestore = true;
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, path);
+      }
+    }
+  } catch {
+    // ignore if Firebase is unconfigured
+  }
+
   try {
     const res = await fetch('/api/temple/member-progress', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ uid: cleanUid, progress }),
     });
-    return res.ok;
+    return res.ok || savedToFirestore;
   } catch {
-    return false;
+    return savedToFirestore;
   }
 }
 
@@ -628,6 +1595,9 @@ export function saveMemberTempleProgressKeepalive(
 ): void {
   const cleanUid = uid.trim();
   if (!cleanUid) return;
+
+  // Fire best-effort Firestore save as well as keepalive POST
+  void saveMemberTempleProgress(cleanUid, progress).catch(() => undefined);
   try {
     void fetch('/api/temple/member-progress', {
       method: 'POST',

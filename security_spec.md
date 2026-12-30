@@ -6,6 +6,7 @@
 3. **Forum PII Isolation & Master Gate**: `/forum_posts/{postId}`, `/forum_posts/{postId}/comments/{commentId}`, and `/forum_chat/{messageId}` store ONLY public display fields (`authorUid`, `authorName`, `authorAvatar`, content) and NEVER store user `email` or private PII. Comments enforce the Master Gate (`exists(/databases/$(database)/documents/forum_posts/$(postId))`). Only verified signed-in authors (`authorUid == request.auth.uid`) may create posts/comments/messages; only authors or admin may delete.
 4. **Temporal & Immutable Integrity**: `createdAt`, `updatedAt`, and `lastSyncedAt` must strictly equal `request.time`. `uid`, `authorUid`, `postId`, `createdAt`, and `authProvider` are immutable after creation.
 5. **Bounded Sizes**: All strings and arrays have strict `.size()` bounds (`avatarUrl <= 65000`, `content <= 3000`, `completedDeadlineIds <= 150`, `bookmarkedCourseIds <= 80`).
+6. **An Lạc Tự Real-Time Presence & Prayer Trees**: `/temple_presence/{clientId}` stores only non-PII public server channel (`serverId` in `sv-1..sv-5`), seat & avatar appearance fields (`maskedIp`, `displayName`, `seatId`, `robe`, `hair`, `haloTier`, `nameTheme`, `visibility == 'public'`, `lastSeen == request.time`). `/temple_mai_prayers/{prayerId}` enforces `isVerifiedUser()` and `memberUid == request.auth.uid`. `/temple_member_progress/{userId}` is strictly owner-isolated (`isOwner(userId)`).
 
 ## 2. The "Dirty Dozen" Payloads (Must Return `PERMISSION_DENIED`)
 1. **Unauthenticated Member Read/Write**: Unauthenticated user tries `get(/members/user1)` or `create(/members/user1)`.
@@ -20,3 +21,4 @@
 10. **Client Timestamp Forgery**: Verified user submits `createdAt: "2020-01-01T00:00:00Z"` instead of server `request.time`.
 11. **Resource Exhaustion / Oversized Payload**: Verified user submits `avatarUrl` > 65KB, `content` > 3000 chars, or `completedDeadlineIds` > 150 items.
 12. **Blanket List Scraping / Config Tampering**: Non-admin user executes unfiltered `list(/members)` or writes `/app_config/sheets_sync`.
+13. **Cross-User Temple Progress Tampering**: Verified `userA` attempts reading or writing `/temple_member_progress/userB` or forging `lastSeen` on `/temple_presence/c1`.

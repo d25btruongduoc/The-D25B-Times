@@ -22,6 +22,7 @@ import {
   fetchMaiTreePrayers,
   loadLocalMaiTreePrayers,
   MAI_TREE_UPDATED_EVENT,
+  subscribeMaiTreePrayers,
   type MaiPrayerEnvelope,
 } from '../services/templeSyncService';
 import { HomeMaiTreeArt, HomePagodaArt } from './HomeTempleArtwork';
@@ -80,6 +81,10 @@ export function HomeView({
     };
     void syncPrayers();
 
+    const unsubscribeRemote = subscribeMaiTreePrayers((list) => {
+      if (active) setMaiPrayers(list);
+    });
+
     const onUpdated = () => {
       setMaiPrayers(loadLocalMaiTreePrayers());
     };
@@ -88,6 +93,7 @@ export function HomeView({
 
     return () => {
       active = false;
+      unsubscribeRemote();
       window.removeEventListener(MAI_TREE_UPDATED_EVENT, onUpdated);
       window.removeEventListener('storage', onUpdated);
     };

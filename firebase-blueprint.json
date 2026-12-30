@@ -237,6 +237,108 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "TemplePresence": {
+      "title": "TemplePresence",
+      "description": "Real-time visitor seat & chibi appearance state inside An Lac Tu (no raw IP or PII stored).",
+      "type": "object",
+      "properties": {
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "maskedIp": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 42 },
+        "isSignedIn": { "type": "boolean" },
+        "serverId": {
+          "type": "string",
+          "enum": ["sv-1", "sv-2", "sv-3", "sv-4", "sv-5"]
+        },
+        "seatId": {
+          "type": "string",
+          "enum": [
+            "L1-3", "L1-2", "L1-1", "R1-1", "R1-2", "R1-3",
+            "L2-3", "L2-2", "L2-1", "R2-1", "R2-2", "R2-3",
+            "L3-2", "L3-1", "R3-1", "R3-2",
+            "L4-2", "L4-1", "R4-1", "R4-2"
+          ]
+        },
+        "robe": {
+          "type": "string",
+          "enum": [
+            "khachVangLai", "soCo", "cuSi", "hoPhap", "truongBan",
+            "saDi", "daiDuc", "thuongToa", "hoaThuong"
+          ]
+        },
+        "hair": { "type": "string", "enum": ["monk", "bun", "bob"] },
+        "haloTier": { "type": "string", "enum": ["none", "small", "medium", "rainbowLarge"] },
+        "nameTheme": { "type": "string", "enum": ["default", "green", "navy", "brightYellow", "rainbow"] },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "lastSeen": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "clientId",
+        "maskedIp",
+        "displayName",
+        "isSignedIn",
+        "serverId",
+        "seatId",
+        "robe",
+        "hair",
+        "haloTier",
+        "nameTheme",
+        "visibility",
+        "lastSeen"
+      ]
+    },
+    "TempleMaiPrayer": {
+      "title": "TempleMaiPrayer",
+      "description": "Lucky Money Envelope prayer hung on the Home Mai Tree by a signed-in member.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "author": { "type": "string", "minLength": 1, "maxLength": 42 },
+        "wish": { "type": "string", "minLength": 4, "maxLength": 160 },
+        "memberUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchIndex": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "author",
+        "wish",
+        "memberUid",
+        "branchIndex",
+        "visibility",
+        "createdAt"
+      ]
+    },
+    "TempleMemberProgress": {
+      "title": "TempleMemberProgress",
+      "description": "Auto-saved An Lac Tu ritual merit progress for a verified signed-in member.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "bows": { "type": "integer" },
+        "incense": { "type": "integer" },
+        "lotuses": { "type": "integer" },
+        "grandCeremonies": { "type": "integer" },
+        "lanterns": { "type": "integer" },
+        "donations": { "type": "integer" },
+        "meritPoints": { "type": "integer" },
+        "dharmaName": { "type": "string", "minLength": 0, "maxLength": 28 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "bows",
+        "incense",
+        "lotuses",
+        "grandCeremonies",
+        "lanterns",
+        "donations",
+        "meritPoints",
+        "dharmaName",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -267,6 +369,18 @@
     "/app_config/{configId}": {
       "schema": { "$ref": "#/entities/SheetsSyncConfig" },
       "description": "Admin-only Google Sheets sync configuration."
+    },
+    "/temple_presence/{clientId}": {
+      "schema": { "$ref": "#/entities/TemplePresence" },
+      "description": "Real-time cross-machine visitor seats and appearances in An Lac Tu."
+    },
+    "/temple_mai_prayers/{prayerId}": {
+      "schema": { "$ref": "#/entities/TempleMaiPrayer" },
+      "description": "Public red envelope prayers hung on the Home Mai Tree."
+    },
+    "/temple_member_progress/{userId}": {
+      "schema": { "$ref": "#/entities/TempleMemberProgress" },
+      "description": "Owner-only auto-saved An Lac Tu progress for signed-in members."
     }
   }
 }
