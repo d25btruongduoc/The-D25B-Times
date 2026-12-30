@@ -270,6 +270,10 @@
         "hair": { "type": "string", "enum": ["monk", "bun", "bob"] },
         "haloTier": { "type": "string", "enum": ["none", "small", "medium", "rainbowLarge"] },
         "nameTheme": { "type": "string", "enum": ["default", "green", "navy", "brightYellow", "rainbow"] },
+        "action": {
+          "type": "string",
+          "enum": ["sit", "bow", "incense", "lotus", "ceremony", "xam", "tapMo"]
+        },
         "visibility": { "type": "string", "enum": ["public"] },
         "lastSeen": { "type": "string", "format": "date-time" }
       },

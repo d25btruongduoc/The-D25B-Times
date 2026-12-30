@@ -720,6 +720,7 @@ async function startServer() {
     hair: string;
     haloTier: string;
     nameTheme: string;
+    action: string;
     lastSeen: number;
   }
 
@@ -776,8 +777,22 @@ async function startServer() {
     }
   }
 
+  const VALID_TEMPLE_ACTIONS = new Set([
+    'sit',
+    'bow',
+    'incense',
+    'lotus',
+    'ceremony',
+    'xam',
+    'tapMo',
+  ]);
+
   function normalizeServerId(raw?: string): string {
     return raw && TEMPLE_SERVER_IDS.includes(raw) ? raw : DEFAULT_TEMPLE_SERVER_ID;
+  }
+
+  function normalizeTempleAction(raw?: unknown): string {
+    return typeof raw === 'string' && VALID_TEMPLE_ACTIONS.has(raw) ? raw : 'sit';
   }
 
   function pickAvailableSeatInServer(
@@ -879,6 +894,7 @@ async function startServer() {
       hair: r.hair,
       haloTier: r.haloTier,
       nameTheme: r.nameTheme,
+      action: r.action || 'sit',
     }));
   }
 
@@ -968,6 +984,7 @@ async function startServer() {
       hair,
       haloTier,
       nameTheme,
+      action: normalizeTempleAction(req.body?.action),
       lastSeen: Date.now(),
     });
 
@@ -1030,6 +1047,7 @@ async function startServer() {
       hair: typeof req.body?.hair === 'string' ? req.body.hair.slice(0, 16) : prev?.hair || 'monk',
       haloTier: typeof req.body?.haloTier === 'string' ? req.body.haloTier.slice(0, 20) : prev?.haloTier || 'none',
       nameTheme: typeof req.body?.nameTheme === 'string' ? req.body.nameTheme.slice(0, 20) : prev?.nameTheme || 'default',
+      action: req.body?.action !== undefined ? normalizeTempleAction(req.body.action) : prev?.action || 'sit',
       lastSeen: Date.now(),
     });
 
@@ -1095,6 +1113,7 @@ async function startServer() {
       hair: typeof req.body?.hair === 'string' ? req.body.hair.slice(0, 16) : prev?.hair || 'monk',
       haloTier: typeof req.body?.haloTier === 'string' ? req.body.haloTier.slice(0, 20) : prev?.haloTier || 'none',
       nameTheme: typeof req.body?.nameTheme === 'string' ? req.body.nameTheme.slice(0, 20) : prev?.nameTheme || 'default',
+      action: req.body?.action !== undefined ? normalizeTempleAction(req.body.action) : prev?.action || 'sit',
       lastSeen: Date.now(),
     });
 
@@ -1105,6 +1124,56 @@ async function startServer() {
       maskedIp,
       assignedServerId: targetServerId,
       assignedSeatId,
+      occupants: publicOccupants(),
+    });
+  });
+
+  app.post('/api/temple/presence/action', (req: Request, res: Response) => {
+    const resolved = resolveRequestIp(req);
+    const ip = resolved.ip;
+    const maskedIp = maskIpAddress(ip);
+    const clientId =
+      typeof req.body?.clientId === 'string' && req.body.clientId.trim()
+        ? req.body.clientId.trim().slice(0, 80)
+        : '';
+
+    if (!clientId) {
+      res.status(400).json({ error: 'Thiếu định danh khách viếng chùa.' });
+      return;
+    }
+
+    const prev = templePresence.get(clientId);
+    const serverId = normalizeServerId(
+      typeof req.body?.serverId === 'string' ? req.body.serverId.trim() : prev?.serverId
+    );
+    const seatId =
+      typeof req.body?.seatId === 'string' && TEMPLE_SEAT_IDS.includes(req.body.seatId.trim())
+        ? req.body.seatId.trim()
+        : prev?.seatId || TEMPLE_SEAT_IDS[0];
+    const displayName =
+      typeof req.body?.displayName === 'string' && req.body.displayName.trim()
+        ? req.body.displayName.trim().slice(0, 42)
+        : prev?.displayName || 'Khách Vãng Lai';
+
+    templePresence.set(clientId, {
+      clientId,
+      ip,
+      maskedIp,
+      displayName,
+      isSignedIn: req.body?.isSignedIn === true || Boolean(prev?.isSignedIn),
+      serverId,
+      seatId,
+      robe: typeof req.body?.robe === 'string' ? req.body.robe.slice(0, 24) : prev?.robe || 'khachVangLai',
+      hair: typeof req.body?.hair === 'string' ? req.body.hair.slice(0, 16) : prev?.hair || 'monk',
+      haloTier: typeof req.body?.haloTier === 'string' ? req.body.haloTier.slice(0, 20) : prev?.haloTier || 'none',
+      nameTheme: typeof req.body?.nameTheme === 'string' ? req.body.nameTheme.slice(0, 20) : prev?.nameTheme || 'default',
+      action: normalizeTempleAction(req.body?.action),
+      lastSeen: Date.now(),
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
       occupants: publicOccupants(),
     });
   });

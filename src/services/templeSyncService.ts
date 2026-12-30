@@ -29,6 +29,15 @@ import {
   OperationType,
 } from '../firebase';
 
+export type TemplePresenceAction =
+  | 'sit'
+  | 'bow'
+  | 'incense'
+  | 'lotus'
+  | 'ceremony'
+  | 'xam'
+  | 'tapMo';
+
 export interface TempleOccupant {
   clientId: string;
   maskedIp: string;
@@ -40,6 +49,7 @@ export interface TempleOccupant {
   hair: string;
   haloTier?: ChibiHaloTier;
   nameTheme?: DharmaNameTheme;
+  action?: TemplePresenceAction;
   lastSeenMs?: number;
 }
 
@@ -83,6 +93,15 @@ const VALID_THEME_SET = new Set<DharmaNameTheme>([
   'brightYellow',
   'rainbow',
 ]);
+const VALID_ACTION_SET = new Set<TemplePresenceAction>([
+  'sit',
+  'bow',
+  'incense',
+  'lotus',
+  'ceremony',
+  'xam',
+  'tapMo',
+]);
 
 let inFlightPublicIpPromise: Promise<string | null> | null = null;
 
@@ -123,6 +142,13 @@ function sanitizeNameTheme(theme?: string): DharmaNameTheme {
     return theme as DharmaNameTheme;
   }
   return 'default';
+}
+
+export function sanitizeTempleAction(action?: string): TemplePresenceAction {
+  if (action && VALID_ACTION_SET.has(action as TemplePresenceAction)) {
+    return action as TemplePresenceAction;
+  }
+  return 'sit';
 }
 
 export function maskIpAddress(ip: string): string {
@@ -442,6 +468,7 @@ interface FirestorePresenceDoc {
   hair?: string;
   haloTier?: string;
   nameTheme?: string;
+  action?: string;
   visibility?: string;
   lastSeen?: Timestamp | null;
 }
@@ -470,6 +497,7 @@ function parseActiveFirestoreOccupants(
       hair: sanitizeHair(data.hair),
       haloTier: sanitizeHaloTier(data.haloTier),
       nameTheme: sanitizeNameTheme(data.nameTheme),
+      action: sanitizeTempleAction(data.action),
       lastSeenMs,
     });
   }
@@ -487,6 +515,7 @@ async function upsertFirestorePresence(params: {
   hair: string;
   haloTier: ChibiHaloTier;
   nameTheme: DharmaNameTheme;
+  action?: TemplePresenceAction;
 }): Promise<void> {
   const { db } = await ensureFirebaseReady();
   const cleanId = sanitizeId(params.clientId);
@@ -503,6 +532,7 @@ async function upsertFirestorePresence(params: {
       hair: sanitizeHair(params.hair),
       haloTier: sanitizeHaloTier(params.haloTier),
       nameTheme: sanitizeNameTheme(params.nameTheme),
+      action: sanitizeTempleAction(params.action),
       visibility: 'public',
       lastSeen: serverTimestamp(),
     });
@@ -552,6 +582,7 @@ export async function joinTemplePresence(params: {
   hair?: string;
   haloTier?: ChibiHaloTier;
   nameTheme?: DharmaNameTheme;
+  action?: TemplePresenceAction;
 }): Promise<{
   ip: string;
   maskedIp: string;
@@ -566,6 +597,7 @@ export async function joinTemplePresence(params: {
   const clientPublicIp = await resolveVisitorPublicIp();
   const displayIp = clientPublicIp || 'Không rõ IP';
   const maskedIp = clientPublicIp ? maskIpAddress(clientPublicIp) : 'Ẩn danh';
+  const cleanAction = sanitizeTempleAction(params.action);
 
   // 1) Primary cross-machine real-time Firestore presence (shared across all servers & machines)
   try {
@@ -603,6 +635,7 @@ export async function joinTemplePresence(params: {
       hair: sanitizeHair(params.hair),
       haloTier: sanitizeHaloTier(params.haloTier),
       nameTheme: sanitizeNameTheme(params.nameTheme),
+      action: cleanAction,
       lastSeenMs: Date.now(),
     };
 
@@ -617,6 +650,7 @@ export async function joinTemplePresence(params: {
       hair: selfOcc.hair,
       haloTier: selfOcc.haloTier || 'none',
       nameTheme: selfOcc.nameTheme || 'default',
+      action: cleanAction,
     });
 
     saveTempleServerId(picked.serverId);
@@ -726,6 +760,7 @@ export async function changeTempleSeat(params: {
   hair?: string;
   haloTier?: ChibiHaloTier;
   nameTheme?: DharmaNameTheme;
+  action?: TemplePresenceAction;
 }): Promise<{
   ok: boolean;
   error?: string;
@@ -736,6 +771,7 @@ export async function changeTempleSeat(params: {
   const cleanId = sanitizeId(params.clientId);
   const targetServerId = sanitizeServerId(params.serverId || getSavedTempleServerId());
   const targetSeatId = sanitizeSeatId(params.seatId);
+  const cleanAction = sanitizeTempleAction(params.action);
   const clientPublicIp = await resolveVisitorPublicIp();
   const maskedIp = clientPublicIp ? maskIpAddress(clientPublicIp) : 'Ẩn danh';
 
@@ -781,6 +817,7 @@ export async function changeTempleSeat(params: {
       hair: sanitizeHair(params.hair),
       haloTier: sanitizeHaloTier(params.haloTier),
       nameTheme: sanitizeNameTheme(params.nameTheme),
+      action: cleanAction,
       lastSeenMs: Date.now(),
     };
 
@@ -795,6 +832,7 @@ export async function changeTempleSeat(params: {
       hair: selfOcc.hair,
       haloTier: selfOcc.haloTier || 'none',
       nameTheme: selfOcc.nameTheme || 'default',
+      action: cleanAction,
     });
 
     saveTempleServerId(targetServerId);
@@ -875,6 +913,7 @@ export async function switchTempleServer(params: {
   hair?: string;
   haloTier?: ChibiHaloTier;
   nameTheme?: DharmaNameTheme;
+  action?: TemplePresenceAction;
 }): Promise<{
   ok: boolean;
   error?: string;
@@ -884,6 +923,7 @@ export async function switchTempleServer(params: {
 }> {
   const cleanId = sanitizeId(params.clientId);
   const targetServerId = sanitizeServerId(params.targetServerId);
+  const cleanAction = sanitizeTempleAction(params.action);
   const clientPublicIp = await resolveVisitorPublicIp();
   const maskedIp = clientPublicIp ? maskIpAddress(clientPublicIp) : 'Ẩn danh';
 
@@ -938,6 +978,7 @@ export async function switchTempleServer(params: {
       hair: sanitizeHair(params.hair),
       haloTier: sanitizeHaloTier(params.haloTier),
       nameTheme: sanitizeNameTheme(params.nameTheme),
+      action: cleanAction,
       lastSeenMs: Date.now(),
     };
 
@@ -952,6 +993,7 @@ export async function switchTempleServer(params: {
       hair: selfOcc.hair,
       haloTier: selfOcc.haloTier || 'none',
       nameTheme: selfOcc.nameTheme || 'default',
+      action: cleanAction,
     });
 
     saveTempleServerId(targetServerId);
@@ -1023,6 +1065,72 @@ export async function switchTempleServer(params: {
     assignedServerId: targetServerId,
     assignedSeatId: fallbackSeat,
   };
+}
+
+export async function publishTempleAction(params: {
+  clientId: string;
+  serverId: string;
+  seatId: string;
+  displayName: string;
+  isSignedIn: boolean;
+  robe?: string;
+  hair?: string;
+  haloTier?: ChibiHaloTier;
+  nameTheme?: DharmaNameTheme;
+  action: TemplePresenceAction;
+}): Promise<void> {
+  const cleanId = sanitizeId(params.clientId);
+  const cleanServerId = sanitizeServerId(params.serverId);
+  const cleanSeatId = sanitizeSeatId(params.seatId);
+  const cleanAction = sanitizeTempleAction(params.action);
+  const cachedIp = getCachedPublicIp();
+  const maskedIp = cachedIp ? maskIpAddress(cachedIp) : 'Ẩn danh';
+
+  try {
+    await upsertFirestorePresence({
+      clientId: cleanId,
+      maskedIp,
+      displayName: params.displayName.trim().slice(0, 42) || 'Khách Vãng Lai',
+      isSignedIn: Boolean(params.isSignedIn),
+      serverId: cleanServerId,
+      seatId: cleanSeatId,
+      robe: sanitizeRobe(params.robe),
+      hair: sanitizeHair(params.hair),
+      haloTier: sanitizeHaloTier(params.haloTier),
+      nameTheme: sanitizeNameTheme(params.nameTheme),
+      action: cleanAction,
+    });
+    return;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('Missing or insufficient permissions') || msg.includes('PERMISSION_DENIED')) {
+      throw err;
+    }
+  }
+
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (cachedIp) headers['X-Client-Public-IP'] = cachedIp;
+    await fetch('/api/temple/presence/action', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        clientId: cleanId,
+        serverId: cleanServerId,
+        seatId: cleanSeatId,
+        displayName: params.displayName,
+        isSignedIn: params.isSignedIn,
+        robe: sanitizeRobe(params.robe),
+        hair: sanitizeHair(params.hair),
+        haloTier: sanitizeHaloTier(params.haloTier),
+        nameTheme: sanitizeNameTheme(params.nameTheme),
+        action: cleanAction,
+        clientPublicIp: cachedIp,
+      }),
+    });
+  } catch {
+    // non-fatal action broadcast fallback
+  }
 }
 
 export function leaveTemplePresence(clientId: string): void {

@@ -600,13 +600,14 @@ export function TempleChibiCharacter({
         />
       )}
 
-      {/* Yellow Player Identification Triangle Marker */}
+      {/* Green Local Player Identification Inverted Triangle Marker (visible only on local client) */}
       {showMarker && (
         <path
-          d={`M${headCx - 6} ${Math.max(3, headCy - 45)} H${headCx + 6} L${headCx} ${Math.max(14, headCy - 35)} Z`}
-          fill="#FACC15"
-          stroke="#78350F"
-          strokeWidth="1.4"
+          d={`M${headCx - 7} ${Math.max(2, headCy - 47)} H${headCx + 7} L${headCx} ${Math.max(14, headCy - 35)} Z`}
+          fill="#22C55E"
+          stroke="#052E16"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
         />
       )}
 

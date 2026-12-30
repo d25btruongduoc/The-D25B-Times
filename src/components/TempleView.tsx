@@ -69,12 +69,15 @@ import {
   packagePrayerToMaiTree,
   pickAvailableSeatForVisitor,
   pickAvailableServerAndSeat,
+  publishTempleAction,
+  sanitizeTempleAction,
   saveMemberTempleProgress,
   saveMemberTempleProgressKeepalive,
   subscribeFirestoreTemplePresence,
   switchTempleServer,
   TEMPLE_PRESENCE_TTL_MS,
   type TempleOccupant,
+  type TemplePresenceAction,
 } from '../services/templeSyncService';
 
 interface TempleViewProps {
@@ -264,6 +267,7 @@ export function TempleView({
     aura: false,
     onCenserMat: false,
   });
+  const [remoteVisuals, setRemoteVisuals] = useState<Record<string, DevoteeVisualState>>({});
 
   const [companionsBowing, setCompanionsBowing] = useState(false);
   const [haloActive, setHaloActive] = useState(false);
@@ -294,8 +298,13 @@ export function TempleView({
     x: initialSeat.x,
     y: initialSeat.y,
   });
+  const remoteVisualPosRef = useRef<Record<string, { x: number; y: number }>>({});
+  const remotePrevStateRef = useRef<
+    Record<string, { seatId: string; action: TemplePresenceAction; token: number }>
+  >({});
   const currentServerIdRef = useRef<string>(initialServerId);
   const currentSeatIdRef = useRef<string>(initialSeat.id);
+  const currentActionRef = useRef<TemplePresenceAction>('sit');
   const isBusyRef = useRef<boolean>(false);
   const mountedRef = useRef(true);
   const timeoutsRef = useRef<number[]>([]);
@@ -455,6 +464,28 @@ export function TempleView({
   };
   const triggerPresenceSyncRef = useRef<(() => void) | null>(null);
 
+  const broadcastAction = useCallback(
+    (nextAction: TemplePresenceAction) => {
+      currentActionRef.current = nextAction;
+      const meta = presenceMetaRef.current;
+      void publishTempleAction({
+        clientId,
+        serverId: currentServerIdRef.current,
+        seatId: currentSeatIdRef.current,
+        displayName: meta.displayName,
+        isSignedIn: meta.isSignedIn,
+        robe: meta.robe,
+        hair: 'monk',
+        haloTier: meta.haloTier,
+        nameTheme: meta.nameTheme,
+        action: nextAction,
+      }).catch(() => {
+        // Non-fatal action sync
+      });
+    },
+    [clientId]
+  );
+
   // Automatic machine IP detection, real-time cross-machine Firestore onSnapshot presence & adaptive heartbeat
   useEffect(() => {
     let active = true;
@@ -498,6 +529,7 @@ export function TempleView({
         hair: 'monk',
         haloTier: meta.haloTier,
         nameTheme: meta.nameTheme,
+        action: currentActionRef.current,
       });
       if (!active || !mountedRef.current) return res.mode;
 
@@ -895,7 +927,8 @@ export function TempleView({
       return;
     }
 
-    setIsBusy(true);
+      setIsBusy(true);
+    currentActionRef.current = 'sit';
     try {
       const moveRes = await changeTempleSeat({
         clientId,
@@ -907,6 +940,7 @@ export function TempleView({
         hair: 'monk',
         haloTier: currentRank.haloTier,
         nameTheme: currentRank.nameTheme,
+        action: 'sit',
       });
 
       if (!mountedRef.current) return;
@@ -965,6 +999,7 @@ export function TempleView({
     if (isBusy || isSwitchingServer || targetServer.id === currentServerId) return;
 
     setIsSwitchingServer(true);
+    currentActionRef.current = 'sit';
     try {
       const res = await switchTempleServer({
         clientId,
@@ -976,6 +1011,7 @@ export function TempleView({
         hair: 'monk',
         haloTier: currentRank.haloTier,
         nameTheme: currentRank.nameTheme,
+        action: 'sit',
       });
 
       if (!mountedRef.current) return;
@@ -1013,6 +1049,7 @@ export function TempleView({
   const handleBowBuddha = async () => {
     if (isBusy) return;
     setIsBusy(true);
+    broadcastAction('bow');
     const seat = getSeatById(currentSeatIdRef.current);
     try {
       await walkDevotee(TEMPLE_POINTS.bow.x, TEMPLE_POINTS.bow.y, 'up', 7);
@@ -1049,7 +1086,10 @@ export function TempleView({
         });
       }
     } finally {
-      if (mountedRef.current) setIsBusy(false);
+      if (mountedRef.current) {
+        broadcastAction('sit');
+        setIsBusy(false);
+      }
     }
   };
 
@@ -1057,6 +1097,7 @@ export function TempleView({
   const handleOfferIncense = async () => {
     if (isBusy) return;
     setIsBusy(true);
+    broadcastAction('incense');
     const seat = getSeatById(currentSeatIdRef.current);
     try {
       await walkDevotee(TEMPLE_POINTS.offer.x, TEMPLE_POINTS.offer.y, 'up', 9);
@@ -1108,7 +1149,10 @@ export function TempleView({
         });
       }
     } finally {
-      if (mountedRef.current) setIsBusy(false);
+      if (mountedRef.current) {
+        broadcastAction('sit');
+        setIsBusy(false);
+      }
     }
   };
 
@@ -1116,6 +1160,7 @@ export function TempleView({
   const handleOfferLotus = async () => {
     if (isBusy) return;
     setIsBusy(true);
+    broadcastAction('lotus');
     const seat = getSeatById(currentSeatIdRef.current);
     try {
       setPillarActive(true);
@@ -1155,7 +1200,10 @@ export function TempleView({
         }));
       }
     } finally {
-      if (mountedRef.current) setIsBusy(false);
+      if (mountedRef.current) {
+        broadcastAction('sit');
+        setIsBusy(false);
+      }
     }
   };
 
@@ -1163,6 +1211,7 @@ export function TempleView({
   const handleGrandCeremony = async () => {
     if (isBusy || !canGrandCeremony) return;
     setIsBusy(true);
+    broadcastAction('ceremony');
     const seat = getSeatById(currentSeatIdRef.current);
     try {
       playSfx('chuongLon', 0.78);
@@ -1208,13 +1257,19 @@ export function TempleView({
         });
       }
     } finally {
-      if (mountedRef.current) setIsBusy(false);
+      if (mountedRef.current) {
+        broadcastAction('sit');
+        setIsBusy(false);
+      }
     }
   };
 
   // Utility: Gõ mõ tịnh tâm
   const handleTapMo = () => {
     playSfx('mo', 0.7);
+    if (!isBusy) {
+      broadcastAction('tapMo');
+    }
     setDevotee((prev) => ({
       ...prev,
       pose: 'bowRaise',
@@ -1234,6 +1289,9 @@ export function TempleView({
         aura: false,
         label: undefined,
       }));
+      if (!isBusyRef.current && currentActionRef.current === 'tapMo') {
+        broadcastAction('sit');
+      }
     }, 600);
   };
 
@@ -1264,6 +1322,7 @@ export function TempleView({
   // Animate temple character holding & shaking Kinh Dịch cylinder when Fortune Modal shakes
   const handleFortuneShakeStart = useCallback(() => {
     let step = 0;
+    broadcastAction('xam');
     setDevotee((prev) => ({
       ...prev,
       pose: 'xam',
@@ -1287,7 +1346,7 @@ export function TempleView({
       }));
     }, 180);
     intervalsRef.current.push(timer);
-  }, [playSfx]);
+  }, [broadcastAction, playSfx]);
 
   const handleFortuneDrawn = useCallback(
     (hex: IChingHexagram) => {
@@ -1305,10 +1364,22 @@ export function TempleView({
         onCenserMat: false,
         label: undefined,
       }));
+      broadcastAction('sit');
       showToast(`🎋 Quẻ Kinh Dịch #${String(hex.number).padStart(2, '0')} · ${hex.name} (${hex.grade})`);
     },
-    [playSfx, showToast]
+    [broadcastAction, playSfx, showToast]
   );
+
+  useEffect(() => {
+    if (!isFortuneOpen && currentActionRef.current === 'xam') {
+      broadcastAction('sit');
+      setDevotee((prev) =>
+        prev.pose === 'xam'
+          ? { ...prev, pose: 'sit', facing: 'up', aura: false, label: undefined }
+          : prev
+      );
+    }
+  }, [isFortuneOpen, broadcastAction]);
 
   // Prayer / Wish Lantern submission (+ automatic Mai Tree Lì Xì packaging when signed in)
   const handleSendPrayer = async (e: FormEvent) => {
@@ -1417,6 +1488,307 @@ export function TempleView({
     () => sameServerOccupants.filter((o) => o.clientId !== clientId),
     [sameServerOccupants, clientId]
   );
+
+  // Drive identical walking & ritual animations for other online visitors in the same server
+  useEffect(() => {
+    const activeIds = new Set(otherOccupants.map((o) => o.clientId));
+    const staleIds: string[] = [];
+    for (const prevId of Object.keys(remotePrevStateRef.current)) {
+      if (!activeIds.has(prevId)) {
+        remotePrevStateRef.current[prevId].token += 1;
+        delete remotePrevStateRef.current[prevId];
+        delete remoteVisualPosRef.current[prevId];
+        staleIds.push(prevId);
+      }
+    }
+    if (staleIds.length > 0) {
+      setRemoteVisuals((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const sid of staleIds) {
+          if (sid in next) {
+            delete next[sid];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }
+
+    const isCancelled = (cid: string, token: number) =>
+      !mountedRef.current || remotePrevStateRef.current[cid]?.token !== token;
+
+    const patchRemote = (
+      cid: string,
+      updater: (curr: DevoteeVisualState) => DevoteeVisualState
+    ) => {
+      setRemoteVisuals((prev) => {
+        const base =
+          prev[cid] ||
+          ({
+            x: remoteVisualPosRef.current[cid]?.x ?? TEMPLE_SEATS[0].x,
+            y: remoteVisualPosRef.current[cid]?.y ?? TEMPLE_SEATS[0].y,
+            pose: 'sit',
+            facing: 'up',
+            walkStep: 0,
+            xamStep: 0,
+            aura: false,
+            onCenserMat: false,
+          } satisfies DevoteeVisualState);
+        return { ...prev, [cid]: updater(base) };
+      });
+    };
+
+    const walkRemote = async (
+      cid: string,
+      token: number,
+      toX: number,
+      toY: number,
+      direction: 'up' | 'down',
+      steps = 8
+    ) => {
+      const start = remoteVisualPosRef.current[cid] || { x: toX, y: toY };
+      patchRemote(cid, (curr) => ({
+        ...curr,
+        pose: 'stand',
+        facing: direction,
+        onCenserMat: false,
+      }));
+      await sleep(90);
+
+      for (let i = 1; i <= steps; i += 1) {
+        if (isCancelled(cid, token)) return;
+        const t = i / steps;
+        const nextX = start.x + (toX - start.x) * t;
+        const nextY = start.y + (toY - start.y) * t;
+        remoteVisualPosRef.current[cid] = { x: nextX, y: nextY };
+        patchRemote(cid, (curr) => ({
+          ...curr,
+          x: nextX,
+          y: nextY,
+          pose: 'walk',
+          facing: direction,
+          walkStep: i,
+          onCenserMat: false,
+        }));
+        await sleep(80);
+      }
+
+      if (!isCancelled(cid, token)) {
+        remoteVisualPosRef.current[cid] = { x: toX, y: toY };
+      }
+    };
+
+    const performRemoteBow = async (
+      cid: string,
+      token: number,
+      times: number,
+      onCenserMat: boolean
+    ) => {
+      const steps: { pose: ChibiPose; duration: number }[] = [
+        { pose: 'sit', duration: 130 },
+        { pose: 'bowRaise', duration: 230 },
+        { pose: 'bowMid', duration: 175 },
+        { pose: 'bowDeep', duration: 350 },
+        { pose: 'bowMid', duration: 185 },
+        { pose: 'sit', duration: 210 },
+      ];
+      for (let round = 0; round < times; round += 1) {
+        for (const step of steps) {
+          if (isCancelled(cid, token)) return;
+          patchRemote(cid, (curr) => ({
+            ...curr,
+            pose: step.pose,
+            facing: 'up',
+            aura: true,
+            onCenserMat,
+          }));
+          await sleep(step.duration);
+        }
+      }
+    };
+
+    const settleRemoteAtSeat = (cid: string, seatId: string) => {
+      const seat = getSeatById(seatId);
+      remoteVisualPosRef.current[cid] = { x: seat.x, y: seat.y };
+      patchRemote(cid, () => ({
+        x: seat.x,
+        y: seat.y,
+        pose: 'sit',
+        facing: 'up',
+        walkStep: 0,
+        xamStep: 0,
+        aura: false,
+        onCenserMat: false,
+      }));
+    };
+
+    const runRemoteSeatWalk = (cid: string, seatId: string) => {
+      const entry = remotePrevStateRef.current[cid];
+      if (!entry) return;
+      entry.token += 1;
+      const token = entry.token;
+      const dest = getSeatById(seatId);
+      const startY = remoteVisualPosRef.current[cid]?.y ?? dest.y;
+      const direction: 'up' | 'down' = dest.y < startY ? 'up' : 'down';
+
+      void (async () => {
+        await walkRemote(cid, token, dest.x, dest.y, direction, 8);
+        if (!isCancelled(cid, token)) {
+          settleRemoteAtSeat(cid, seatId);
+        }
+      })();
+    };
+
+    const runRemoteRitual = (
+      cid: string,
+      seatId: string,
+      action: TemplePresenceAction
+    ) => {
+      const entry = remotePrevStateRef.current[cid];
+      if (!entry) return;
+      entry.token += 1;
+      const token = entry.token;
+      const homeSeat = getSeatById(seatId);
+
+      void (async () => {
+        if (action === 'bow' || action === 'ceremony') {
+          await walkRemote(cid, token, TEMPLE_POINTS.bow.x, TEMPLE_POINTS.bow.y, 'up', 7);
+          if (isCancelled(cid, token)) return;
+          patchRemote(cid, (curr) => ({
+            ...curr,
+            pose: 'sit',
+            facing: 'up',
+            aura: true,
+            onCenserMat: true,
+          }));
+          await performRemoteBow(cid, token, 3, true);
+          if (isCancelled(cid, token)) return;
+          const latestSeat = getSeatById(remotePrevStateRef.current[cid]?.seatId || homeSeat.id);
+          await walkRemote(cid, token, latestSeat.x, latestSeat.y, 'down', 7);
+          if (!isCancelled(cid, token)) settleRemoteAtSeat(cid, latestSeat.id);
+          return;
+        }
+
+        if (action === 'incense') {
+          await walkRemote(cid, token, TEMPLE_POINTS.offer.x, TEMPLE_POINTS.offer.y, 'up', 9);
+          if (isCancelled(cid, token)) return;
+          patchRemote(cid, (curr) => ({ ...curr, pose: 'stand', facing: 'up', aura: true, onCenserMat: true }));
+          await sleep(220);
+          if (isCancelled(cid, token)) return;
+          patchRemote(cid, (curr) => ({ ...curr, pose: 'incensePrep', onCenserMat: true }));
+          await sleep(420);
+          if (isCancelled(cid, token)) return;
+          patchRemote(cid, (curr) => ({ ...curr, pose: 'incenseOffer', onCenserMat: true }));
+          await sleep(580);
+          if (isCancelled(cid, token)) return;
+          patchRemote(cid, (curr) => ({ ...curr, pose: 'incensePrep', onCenserMat: true }));
+          await sleep(320);
+          if (isCancelled(cid, token)) return;
+          patchRemote(cid, (curr) => ({ ...curr, pose: 'stand', onCenserMat: true }));
+          await sleep(220);
+          if (isCancelled(cid, token)) return;
+          const latestSeat = getSeatById(remotePrevStateRef.current[cid]?.seatId || homeSeat.id);
+          await walkRemote(cid, token, latestSeat.x, latestSeat.y, 'down', 9);
+          if (!isCancelled(cid, token)) settleRemoteAtSeat(cid, latestSeat.id);
+          return;
+        }
+
+        if (action === 'lotus') {
+          patchRemote(cid, (curr) => ({
+            ...curr,
+            x: homeSeat.x,
+            y: homeSeat.y,
+            pose: 'bowRaise',
+            facing: 'up',
+            aura: true,
+            onCenserMat: false,
+          }));
+          await sleep(460);
+          await performRemoteBow(cid, token, 1, false);
+          if (isCancelled(cid, token)) return;
+          await sleep(850);
+          if (!isCancelled(cid, token)) settleRemoteAtSeat(cid, homeSeat.id);
+          return;
+        }
+
+        if (action === 'tapMo') {
+          patchRemote(cid, (curr) => ({
+            ...curr,
+            x: homeSeat.x,
+            y: homeSeat.y,
+            pose: 'bowRaise',
+            facing: 'up',
+            aura: true,
+            onCenserMat: false,
+          }));
+          await sleep(600);
+          if (!isCancelled(cid, token)) settleRemoteAtSeat(cid, homeSeat.id);
+          return;
+        }
+
+        if (action === 'xam') {
+          for (let step = 0; step <= 60; step += 1) {
+            if (isCancelled(cid, token)) return;
+            patchRemote(cid, (curr) => ({
+              ...curr,
+              x: homeSeat.x,
+              y: homeSeat.y,
+              pose: 'xam',
+              facing: 'up',
+              xamStep: step,
+              aura: true,
+              onCenserMat: false,
+            }));
+            await sleep(180);
+          }
+          if (!isCancelled(cid, token)) settleRemoteAtSeat(cid, homeSeat.id);
+        }
+      })();
+    };
+
+    for (const occ of otherOccupants) {
+      const cid = occ.clientId;
+      const nextAction = sanitizeTempleAction(occ.action);
+      const nextSeatId = occ.seatId;
+      const prevEntry = remotePrevStateRef.current[cid];
+
+      if (!prevEntry) {
+        const seat = getSeatById(nextSeatId);
+        remoteVisualPosRef.current[cid] = { x: seat.x, y: seat.y };
+        remotePrevStateRef.current[cid] = {
+          seatId: nextSeatId,
+          action: nextAction,
+          token: 0,
+        };
+        settleRemoteAtSeat(cid, nextSeatId);
+        if (nextAction !== 'sit') {
+          runRemoteRitual(cid, nextSeatId, nextAction);
+        }
+        continue;
+      }
+
+      const seatChanged = prevEntry.seatId !== nextSeatId;
+      const actionChanged = prevEntry.action !== nextAction;
+      if (!seatChanged && !actionChanged) continue;
+
+      const previousAction = prevEntry.action;
+      prevEntry.seatId = nextSeatId;
+      prevEntry.action = nextAction;
+
+      if (actionChanged && nextAction !== 'sit') {
+        runRemoteRitual(cid, nextSeatId, nextAction);
+      } else if (seatChanged && nextAction === 'sit') {
+        runRemoteSeatWalk(cid, nextSeatId);
+      } else if (actionChanged && nextAction === 'sit') {
+        if (previousAction === 'xam' || previousAction === 'tapMo') {
+          prevEntry.token += 1;
+          settleRemoteAtSeat(cid, nextSeatId);
+        }
+        // For walk/censer rituals ('bow', 'incense', 'lotus', 'ceremony'), let the active walk-back complete naturally
+      }
+    }
+  }, [otherOccupants, sleep]);
 
   const currentServerInfo = useMemo(() => getServerById(currentServerId), [currentServerId]);
   const currentServerOccupantCount = Math.max(1, sameServerOccupants.length);
@@ -1678,36 +2050,63 @@ export function TempleView({
               );
             })}
 
-            {/* Other Simultaneous Online Visitors Seated on Their Assigned Brown Cushions */}
+            {/* Other Simultaneous Online Visitors — identical lotus & live walking/ritual animations, NO green self marker */}
             {otherOccupants.map((occ) => {
               const seat = getSeatById(occ.seatId);
-              const s = getPerspectiveScale(seat.y);
-              const wPct = (128 / TEMPLE_STAGE_WIDTH) * 100 * s;
+              const vis = remoteVisuals[occ.clientId] || {
+                x: seat.x,
+                y: seat.y,
+                pose: 'sit' as ChibiPose,
+                facing: 'up' as const,
+                walkStep: 0,
+                xamStep: 0,
+                aura: false,
+                onCenserMat: false,
+              };
+              const s = getPerspectiveScale(vis.y);
+              const wPct = (142 / TEMPLE_STAGE_WIDTH) * 100 * s;
               const robeVariant = isValidRobe(occ.robe) ? occ.robe : 'khachVangLai';
               const hairStyle = isValidHair(occ.hair) ? occ.hair : 'monk';
               const occHaloTier = isValidHaloTier(occ.haloTier) ? occ.haloTier : 'none';
               const occTheme = isValidNameTheme(occ.nameTheme) ? occ.nameTheme : 'default';
+              const effectivePose =
+                companionsBowing && vis.pose === 'sit' && !vis.onCenserMat ? 'bowDeep' : vis.pose;
               return (
                 <div
                   key={occ.clientId}
                   style={{
-                    left: `${(seat.x / TEMPLE_STAGE_WIDTH) * 100}%`,
-                    top: `${(seat.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                    left: `${(vis.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                    top: `${(vis.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
                     width: `${wPct}%`,
                     transform: 'translate(-50%, -100%)',
+                    zIndex: vis.onCenserMat || vis.pose === 'walk' ? 13 : 11,
                   }}
-                  className="pointer-events-none absolute z-[11] group"
+                  className="pointer-events-none absolute group"
                 >
-                  <div className="absolute -top-4 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
+                  {vis.aura && (
+                    <img
+                      src={TEMPLE_ASSETS.fx.sparkle}
+                      alt=""
+                      aria-hidden="true"
+                      referrerPolicy="no-referrer"
+                      className="absolute -inset-3 w-[calc(100%+24px)] h-[calc(100%+24px)] object-contain opacity-85 animate-pulse"
+                    />
+                  )}
+                  <div className="absolute -top-6 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
                     <DharmaNameplate name={occ.displayName} theme={occTheme} />
                   </div>
                   <TempleChibiCharacter
-                    pose={companionsBowing ? 'bowDeep' : 'sit'}
+                    pose={effectivePose}
+                    facing={vis.facing}
+                    walkStep={vis.walkStep}
+                    xamStep={vis.xamStep}
                     robe={robeVariant}
                     hair={hairStyle}
                     haloTier={occHaloTier}
-                    seatBase="none"
-                    className="w-full h-auto block drop-shadow-[0_4px_8px_rgba(0,0,0,0.45)]"
+                    seatBase={vis.onCenserMat ? 'none' : 'lotus'}
+                    showHalo={vis.aura}
+                    showMarker={false}
+                    className="w-full h-auto block drop-shadow-[0_6px_12px_rgba(0,0,0,0.5)]"
                   />
                 </div>
               );

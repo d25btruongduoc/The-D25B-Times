@@ -315,6 +315,10 @@ service cloud.firestore {
       return val is string && val.size() >= 4 && val.size() <= 16 && val in ['default', 'green', 'navy', 'brightYellow', 'rainbow'];
     }
 
+    function isValidTempleAction(val) {
+      return val is string && val.size() >= 3 && val.size() <= 10 && val in ['sit', 'bow', 'incense', 'lotus', 'ceremony', 'xam', 'tapMo'];
+    }
+
     function isValidTemplePresence(data, clientId) {
       return data.keys().hasAll([
           'clientId',
@@ -341,6 +345,7 @@ service cloud.firestore {
           'hair',
           'haloTier',
           'nameTheme',
+          'action',
           'visibility',
           'lastSeen'
         ]) &&
@@ -354,6 +359,7 @@ service cloud.firestore {
         isValidTempleHair(data.hair) &&
         isValidTempleHaloTier(data.haloTier) &&
         isValidTempleNameTheme(data.nameTheme) &&
+        (!('action' in data) || isValidTempleAction(data.action)) &&
         data.visibility is string && data.visibility.size() == 6 && data.visibility == 'public' &&
         data.lastSeen is timestamp;
     }
@@ -629,6 +635,7 @@ service cloud.firestore {
           'hair',
           'haloTier',
           'nameTheme',
+          'action',
           'lastSeen'
         ]);
 
