@@ -290,6 +290,81 @@ export function getNextTempleRank(
   return TEMPLE_RANKS[idx + 1];
 }
 
+export interface RankAuraTheme {
+  primary: string;
+  secondary: string;
+  ring: string;
+  labelText: string;
+  isRainbow?: boolean;
+}
+
+const RANK_AURA_BY_ROBE: Record<string, RankAuraTheme> = {
+  khachVangLai: {
+    primary: '#E2E8F0',
+    secondary: '#94A3B8',
+    ring: 'rgba(226, 232, 240, 0.85)',
+    labelText: '#F8FAFC',
+  },
+  soCo: {
+    primary: '#93C5FD',
+    secondary: '#CBD5E1',
+    ring: 'rgba(147, 197, 253, 0.9)',
+    labelText: '#DBEAFE',
+  },
+  cuSi: {
+    primary: '#38BDF8',
+    secondary: '#60A5FA',
+    ring: 'rgba(56, 189, 248, 0.92)',
+    labelText: '#BAE6FD',
+  },
+  hoPhap: {
+    primary: '#3B82F6',
+    secondary: '#FBBF24',
+    ring: 'rgba(96, 165, 250, 0.92)',
+    labelText: '#93C5FD',
+  },
+  truongBan: {
+    primary: '#F59E0B',
+    secondary: '#B45309',
+    ring: 'rgba(245, 158, 11, 0.92)',
+    labelText: '#FDE68A',
+  },
+  saDi: {
+    primary: '#4ADE80',
+    secondary: '#22C55E',
+    ring: 'rgba(74, 222, 128, 0.94)',
+    labelText: '#86EFAC',
+  },
+  daiDuc: {
+    primary: '#60A5FA',
+    secondary: '#1D4ED8',
+    ring: 'rgba(59, 130, 246, 0.94)',
+    labelText: '#BFDBFE',
+  },
+  thuongToa: {
+    primary: '#FDE047',
+    secondary: '#F59E0B',
+    ring: 'rgba(253, 224, 71, 0.96)',
+    labelText: '#FEF08A',
+  },
+  hoaThuong: {
+    primary: '#F472B6',
+    secondary: '#38BDF8',
+    ring: 'rgba(244, 114, 182, 0.96)',
+    labelText: '#FBCFE8',
+    isRainbow: true,
+  },
+};
+
+export function getRankAuraTheme(robe?: string): RankAuraTheme {
+  return (robe && RANK_AURA_BY_ROBE[robe]) || RANK_AURA_BY_ROBE.khachVangLai;
+}
+
+export function getRankByRobe(robe?: string): TempleRankDefinition | null {
+  if (!robe) return null;
+  return TEMPLE_RANKS.find((r) => r.robe === robe) || null;
+}
+
 // Legacy alias kept for compatibility
 export const TEMPLE_TITLES = TEMPLE_RANKS;
 export function getTempleTitle(meritPoints: number, isSignedIn = false) {
@@ -309,12 +384,12 @@ export interface AmbientCompanion {
 }
 
 export const AMBIENT_COMPANIONS: AmbientCompanion[] = [
-  { id: 'comp-monk', x: 480, y: 874, scale: 0.94, robe: 'hoaThuong', hair: 'monk', label: 'Hoà Thượng Thích Tâm An', haloTier: 'rainbowLarge', nameTheme: 'rainbow' },
-  { id: 'comp-nun', x: 613, y: 874, scale: 0.94, robe: 'thuongToa', hair: 'monk', label: 'Thượng Toạ Thích Diệu Hạnh', haloTier: 'medium', nameTheme: 'brightYellow' },
-  { id: 'comp-granny', x: 411, y: 912, scale: 1.0, robe: 'cuSi', hair: 'bun', label: 'Cư sĩ Diệu Liên', haloTier: 'none', nameTheme: 'default' },
-  { id: 'comp-woman', x: 673, y: 912, scale: 1.0, robe: 'saDi', hair: 'bob', label: 'Sa-di Minh Tâm', haloTier: 'none', nameTheme: 'green' },
-  { id: 'comp-man', x: 350, y: 912, scale: 1.0, robe: 'daiDuc', hair: 'monk', label: 'Đại Đức Thiện Quang', haloTier: 'small', nameTheme: 'navy' },
-  { id: 'comp-child', x: 730, y: 912, scale: 0.88, robe: 'hoPhap', hair: 'bun', label: 'Hộ Pháp D25B', haloTier: 'none', nameTheme: 'default' },
+  { id: 'comp-monk', x: 462, y: 864, scale: 0.92, robe: 'hoaThuong', hair: 'monk', label: 'Hoà Thượng Thích Tâm An', haloTier: 'rainbowLarge', nameTheme: 'rainbow' },
+  { id: 'comp-nun', x: 618, y: 864, scale: 0.92, robe: 'thuongToa', hair: 'monk', label: 'Thượng Toạ Thích Diệu Hạnh', haloTier: 'medium', nameTheme: 'brightYellow' },
+  { id: 'comp-man', x: 304, y: 906, scale: 0.95, robe: 'daiDuc', hair: 'monk', label: 'Đại Đức Thiện Quang', haloTier: 'small', nameTheme: 'navy' },
+  { id: 'comp-granny', x: 414, y: 906, scale: 0.95, robe: 'cuSi', hair: 'bun', label: 'Cư sĩ Diệu Liên', haloTier: 'none', nameTheme: 'default' },
+  { id: 'comp-woman', x: 666, y: 906, scale: 0.95, robe: 'saDi', hair: 'bob', label: 'Sa-di Minh Tâm', haloTier: 'none', nameTheme: 'green' },
+  { id: 'comp-child', x: 774, y: 906, scale: 0.88, robe: 'hoPhap', hair: 'bun', label: 'Hộ Pháp D25B', haloTier: 'none', nameTheme: 'default' },
 ];
 
 export const TEMPLE_CHANTS = [

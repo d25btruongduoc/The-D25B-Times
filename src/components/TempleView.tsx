@@ -25,6 +25,8 @@ import {
   DEFAULT_HOME_SEAT_ID,
   DEFAULT_TEMPLE_SERVER_ID,
   getNextTempleRank,
+  getRankAuraTheme,
+  getRankByRobe,
   getRawMeritRank,
   getTempleRank,
   loadTempleState,
@@ -39,7 +41,9 @@ import {
   TEMPLE_SERVER_CAPACITY,
   TEMPLE_STAGE_HEIGHT,
   TEMPLE_STAGE_WIDTH,
+  type RankAuraTheme,
   type TempleProgressState,
+  type TempleRankDefinition,
   type TempleSeat,
   type TempleServerInfo,
   type TempleWishRecord,
@@ -231,6 +235,54 @@ function mergeTempleProgress(
   };
 }
 
+function RankUpLightAura({ theme }: { theme: RankAuraTheme }) {
+  const orbBg = theme.isRainbow
+    ? 'radial-gradient(circle, rgba(255,255,255,0.92) 0%, rgba(253,224,71,0.72) 24%, rgba(244,114,182,0.58) 46%, rgba(56,189,248,0.45) 64%, transparent 76%)'
+    : `radial-gradient(circle, #FFFFFFE6 0%, ${theme.primary}B8 32%, ${theme.secondary}66 56%, transparent 76%)`;
+
+  const beamBg = theme.isRainbow
+    ? 'linear-gradient(to top, rgba(253,224,71,0.68), rgba(244,114,182,0.42), rgba(56,189,248,0.28), transparent)'
+    : `linear-gradient(to top, ${theme.primary}B3, ${theme.secondary}4D, transparent)`;
+
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-visible">
+      <div
+        style={{
+          left: '50%',
+          bottom: '6%',
+          width: '132%',
+          height: '185%',
+          background: beamBg,
+          filter: 'blur(7px)',
+        }}
+        className="absolute rounded-full temple-rankup-beam"
+      />
+      <div
+        style={{
+          left: '50%',
+          top: '54%',
+          width: '175%',
+          height: '155%',
+          background: orbBg,
+          filter: 'blur(5px)',
+        }}
+        className="absolute rounded-full temple-rankup-aura"
+      />
+      <div
+        style={{
+          left: '50%',
+          top: '56%',
+          width: '136%',
+          height: '118%',
+          border: `2.5px solid ${theme.ring}`,
+          boxShadow: `0 0 16px ${theme.primary}`,
+        }}
+        className="absolute rounded-full temple-rankup-ring"
+      />
+    </div>
+  );
+}
+
 export function TempleView({
   memberName,
   memberUid,
@@ -268,6 +320,18 @@ export function TempleView({
     onCenserMat: false,
   });
   const [remoteVisuals, setRemoteVisuals] = useState<Record<string, DevoteeVisualState>>({});
+  const [localRankUpFx, setLocalRankUpFx] = useState<{ theme: RankAuraTheme; label: string } | null>(
+    null
+  );
+  const [remoteRankUpFx, setRemoteRankUpFx] = useState<
+    Record<string, { theme: RankAuraTheme; label: string }>
+  >({});
+  const [remoteMorphHold, setRemoteMorphHold] = useState<
+    Record<
+      string,
+      { robe: ChibiRobeVariant; haloTier: ChibiHaloTier; nameTheme: DharmaNameTheme }
+    >
+  >({});
 
   const [companionsBowing, setCompanionsBowing] = useState(false);
   const [haloActive, setHaloActive] = useState(false);
@@ -300,7 +364,18 @@ export function TempleView({
   });
   const remoteVisualPosRef = useRef<Record<string, { x: number; y: number }>>({});
   const remotePrevStateRef = useRef<
-    Record<string, { seatId: string; action: TemplePresenceAction; token: number }>
+    Record<
+      string,
+      {
+        seatId: string;
+        action: TemplePresenceAction;
+        robe: string;
+        haloTier: ChibiHaloTier;
+        nameTheme: DharmaNameTheme;
+        token: number;
+        rankToken: number;
+      }
+    >
   >({});
   const currentServerIdRef = useRef<string>(initialServerId);
   const currentSeatIdRef = useRef<string>(initialSeat.id);
@@ -368,9 +443,11 @@ export function TempleView({
       }
 
       const currentLocal = progressRef.current;
+      let resolvedPoints = currentLocal.meritPoints;
       if (remote) {
         const sameUser = !prevUid || prevUid === cleanUid;
         const merged = mergeTempleProgress(remote, currentLocal, sameUser);
+        resolvedPoints = merged.meritPoints;
         setProgress(merged);
         saveTempleState(merged);
         if (sameUser && JSON.stringify(merged) !== JSON.stringify(remote)) {
@@ -380,6 +457,9 @@ export function TempleView({
         void saveMemberTempleProgress(cleanUid, currentLocal);
       }
 
+      const hydratedRank = getTempleRank(resolvedPoints, true);
+      prevRankRef.current = hydratedRank;
+      setDisplayedRank(hydratedRank);
       syncedUidRef.current = cleanUid;
       isHydratingRemoteRef.current = false;
     });
@@ -423,6 +503,10 @@ export function TempleView({
     () => getTempleRank(progress.meritPoints, isSignedIn),
     [progress.meritPoints, isSignedIn]
   );
+
+  const [displayedRank, setDisplayedRank] = useState<TempleRankDefinition>(currentRank);
+  const prevRankRef = useRef<TempleRankDefinition>(currentRank);
+  const rankFxTimersRef = useRef<number[]>([]);
 
   const canGrandCeremony = currentRank.level >= 6;
 
@@ -841,6 +925,54 @@ export function TempleView({
     },
     [registerTimeout]
   );
+
+  // Rank-up luminous aura & visual transformation sequence when advancing to a higher rank
+  useEffect(() => {
+    const prevRank = prevRankRef.current;
+    if (isHydratingRemoteRef.current) {
+      prevRankRef.current = currentRank;
+      setDisplayedRank(currentRank);
+      return;
+    }
+
+    if (currentRank.level > prevRank.level) {
+      prevRankRef.current = currentRank;
+      rankFxTimersRef.current.forEach((id) => window.clearTimeout(id));
+      rankFxTimersRef.current = [];
+
+      const theme = getRankAuraTheme(currentRank.robe);
+      setLocalRankUpFx({ theme, label: currentRank.label });
+      playSfx('chuongLon', 0.72);
+      launchPetals(16);
+      showToast(`🌟 Đạo hạnh tăng tiến · Thăng cấp ${currentRank.label}!`, 4400);
+
+      const morphTimer = window.setTimeout(() => {
+        if (mountedRef.current) {
+          setDisplayedRank(currentRank);
+        }
+      }, 480);
+
+      const clearTimer = window.setTimeout(() => {
+        if (mountedRef.current) {
+          setLocalRankUpFx(null);
+        }
+      }, 2650);
+
+      rankFxTimersRef.current = [morphTimer, clearTimer];
+      return;
+    }
+
+    prevRankRef.current = currentRank;
+    if (currentRank.id !== displayedRank.id && !localRankUpFx) {
+      setDisplayedRank(currentRank);
+    }
+  }, [currentRank, displayedRank.id, localRankUpFx, launchPetals, playSfx, showToast]);
+
+  useEffect(() => {
+    return () => {
+      rankFxTimersRef.current.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
 
   // Stand up & walk smoothly (NO lotus under feet when standing/walking)
   const walkDevotee = useCallback(
@@ -1496,6 +1628,7 @@ export function TempleView({
     for (const prevId of Object.keys(remotePrevStateRef.current)) {
       if (!activeIds.has(prevId)) {
         remotePrevStateRef.current[prevId].token += 1;
+        remotePrevStateRef.current[prevId].rankToken += 1;
         delete remotePrevStateRef.current[prevId];
         delete remoteVisualPosRef.current[prevId];
         staleIds.push(prevId);
@@ -1503,6 +1636,28 @@ export function TempleView({
     }
     if (staleIds.length > 0) {
       setRemoteVisuals((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const sid of staleIds) {
+          if (sid in next) {
+            delete next[sid];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+      setRemoteRankUpFx((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const sid of staleIds) {
+          if (sid in next) {
+            delete next[sid];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+      setRemoteMorphHold((prev) => {
         const next = { ...prev };
         let changed = false;
         for (const sid of staleIds) {
@@ -1747,10 +1902,52 @@ export function TempleView({
       })();
     };
 
+    const runRemoteRankUp = (
+      cid: string,
+      oldOutfit: { robe: ChibiRobeVariant; haloTier: ChibiHaloTier; nameTheme: DharmaNameTheme },
+      newRobe: string
+    ) => {
+      const entry = remotePrevStateRef.current[cid];
+      if (!entry) return;
+      entry.rankToken += 1;
+      const rToken = entry.rankToken;
+      const newRankDef = getRankByRobe(newRobe);
+      const theme = getRankAuraTheme(newRobe);
+      const label = newRankDef?.label || 'Phẩm trật mới';
+
+      setRemoteMorphHold((prev) => ({ ...prev, [cid]: oldOutfit }));
+      setRemoteRankUpFx((prev) => ({ ...prev, [cid]: { theme, label } }));
+
+      registerTimeout(() => {
+        if (!mountedRef.current || remotePrevStateRef.current[cid]?.rankToken !== rToken) return;
+        setRemoteMorphHold((prev) => {
+          if (!(cid in prev)) return prev;
+          const next = { ...prev };
+          delete next[cid];
+          return next;
+        });
+      }, 480);
+
+      registerTimeout(() => {
+        if (!mountedRef.current || remotePrevStateRef.current[cid]?.rankToken !== rToken) return;
+        setRemoteRankUpFx((prev) => {
+          if (!(cid in prev)) return prev;
+          const next = { ...prev };
+          delete next[cid];
+          return next;
+        });
+      }, 2650);
+    };
+
     for (const occ of otherOccupants) {
       const cid = occ.clientId;
       const nextAction = sanitizeTempleAction(occ.action);
       const nextSeatId = occ.seatId;
+      const nextRobe: ChibiRobeVariant = isValidRobe(occ.robe) ? occ.robe : 'khachVangLai';
+      const nextHaloTier: ChibiHaloTier = isValidHaloTier(occ.haloTier) ? occ.haloTier : 'none';
+      const nextNameTheme: DharmaNameTheme = isValidNameTheme(occ.nameTheme)
+        ? occ.nameTheme
+        : 'default';
       const prevEntry = remotePrevStateRef.current[cid];
 
       if (!prevEntry) {
@@ -1759,7 +1956,11 @@ export function TempleView({
         remotePrevStateRef.current[cid] = {
           seatId: nextSeatId,
           action: nextAction,
+          robe: nextRobe,
+          haloTier: nextHaloTier,
+          nameTheme: nextNameTheme,
           token: 0,
+          rankToken: 0,
         };
         settleRemoteAtSeat(cid, nextSeatId);
         if (nextAction !== 'sit') {
@@ -1767,6 +1968,26 @@ export function TempleView({
         }
         continue;
       }
+
+      const prevRankLvl = getRankByRobe(prevEntry.robe)?.level ?? 1;
+      const nextRankLvl = getRankByRobe(nextRobe)?.level ?? 1;
+      if (nextRankLvl > prevRankLvl) {
+        const oldRobeVariant: ChibiRobeVariant = isValidRobe(prevEntry.robe)
+          ? prevEntry.robe
+          : 'khachVangLai';
+        runRemoteRankUp(
+          cid,
+          {
+            robe: oldRobeVariant,
+            haloTier: prevEntry.haloTier,
+            nameTheme: prevEntry.nameTheme,
+          },
+          nextRobe
+        );
+      }
+      prevEntry.robe = nextRobe;
+      prevEntry.haloTier = nextHaloTier;
+      prevEntry.nameTheme = nextNameTheme;
 
       const seatChanged = prevEntry.seatId !== nextSeatId;
       const actionChanged = prevEntry.action !== nextAction;
@@ -1788,7 +2009,7 @@ export function TempleView({
         // For walk/censer rituals ('bow', 'incense', 'lotus', 'ceremony'), let the active walk-back complete naturally
       }
     }
-  }, [otherOccupants, sleep]);
+  }, [otherOccupants, registerTimeout, sleep]);
 
   const currentServerInfo = useMemo(() => getServerById(currentServerId), [currentServerId]);
   const currentServerOccupantCount = Math.max(1, sameServerOccupants.length);
@@ -1796,7 +2017,7 @@ export function TempleView({
   const currentSeat = useMemo(() => getSeatById(currentSeatId), [currentSeatId]);
 
   const devoteeScale = getPerspectiveScale(devotee.y);
-  const devoteeWidthPct = (142 / TEMPLE_STAGE_WIDTH) * 100 * devoteeScale;
+  const devoteeWidthPct = (124 / TEMPLE_STAGE_WIDTH) * 100 * devoteeScale;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-8">
@@ -1973,40 +2194,6 @@ export function TempleView({
               ))}
             </div>
 
-            {/* Ambient Temple Companions on Back Sanctuary Cushions */}
-            {AMBIENT_COMPANIONS.map((comp) => {
-              const s = getPerspectiveScale(comp.y);
-              const wPct = (92 / TEMPLE_STAGE_WIDTH) * 100 * s * comp.scale;
-              return (
-                <div
-                  key={comp.id}
-                  style={{
-                    left: `${(comp.x / TEMPLE_STAGE_WIDTH) * 100}%`,
-                    top: `${(comp.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
-                    width: `${wPct}%`,
-                    transform: 'translate(-50%, -100%)',
-                  }}
-                  className="pointer-events-none absolute z-[6]"
-                >
-                  <div className="absolute -top-4 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
-                    <DharmaNameplate
-                      name={comp.label}
-                      theme={comp.nameTheme}
-                      className="scale-90 origin-bottom"
-                    />
-                  </div>
-                  <TempleChibiCharacter
-                    pose={companionsBowing ? 'bowDeep' : 'sit'}
-                    robe={comp.robe}
-                    hair={comp.hair}
-                    haloTier={comp.haloTier}
-                    seatBase="cushion"
-                    className="w-full h-auto block"
-                  />
-                </div>
-              );
-            })}
-
             {/* Interactive Perspective Brown Floor Cushions ("Đệm ngồi màu đà", avoiding pillars & red carpet) */}
             {TEMPLE_SEATS.map((seat) => {
               const s = getPerspectiveScale(seat.y);
@@ -2050,68 +2237,6 @@ export function TempleView({
               );
             })}
 
-            {/* Other Simultaneous Online Visitors — identical lotus & live walking/ritual animations, NO green self marker */}
-            {otherOccupants.map((occ) => {
-              const seat = getSeatById(occ.seatId);
-              const vis = remoteVisuals[occ.clientId] || {
-                x: seat.x,
-                y: seat.y,
-                pose: 'sit' as ChibiPose,
-                facing: 'up' as const,
-                walkStep: 0,
-                xamStep: 0,
-                aura: false,
-                onCenserMat: false,
-              };
-              const s = getPerspectiveScale(vis.y);
-              const wPct = (142 / TEMPLE_STAGE_WIDTH) * 100 * s;
-              const robeVariant = isValidRobe(occ.robe) ? occ.robe : 'khachVangLai';
-              const hairStyle = isValidHair(occ.hair) ? occ.hair : 'monk';
-              const occHaloTier = isValidHaloTier(occ.haloTier) ? occ.haloTier : 'none';
-              const occTheme = isValidNameTheme(occ.nameTheme) ? occ.nameTheme : 'default';
-              const effectivePose =
-                companionsBowing && vis.pose === 'sit' && !vis.onCenserMat ? 'bowDeep' : vis.pose;
-              return (
-                <div
-                  key={occ.clientId}
-                  style={{
-                    left: `${(vis.x / TEMPLE_STAGE_WIDTH) * 100}%`,
-                    top: `${(vis.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
-                    width: `${wPct}%`,
-                    transform: 'translate(-50%, -100%)',
-                    zIndex: vis.onCenserMat || vis.pose === 'walk' ? 13 : 11,
-                  }}
-                  className="pointer-events-none absolute group"
-                >
-                  {vis.aura && (
-                    <img
-                      src={TEMPLE_ASSETS.fx.sparkle}
-                      alt=""
-                      aria-hidden="true"
-                      referrerPolicy="no-referrer"
-                      className="absolute -inset-3 w-[calc(100%+24px)] h-[calc(100%+24px)] object-contain opacity-85 animate-pulse"
-                    />
-                  )}
-                  <div className="absolute -top-6 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
-                    <DharmaNameplate name={occ.displayName} theme={occTheme} />
-                  </div>
-                  <TempleChibiCharacter
-                    pose={effectivePose}
-                    facing={vis.facing}
-                    walkStep={vis.walkStep}
-                    xamStep={vis.xamStep}
-                    robe={robeVariant}
-                    hair={hairStyle}
-                    haloTier={occHaloTier}
-                    seatBase={vis.onCenserMat ? 'none' : 'lotus'}
-                    showHalo={vis.aura}
-                    showMarker={false}
-                    className="w-full h-auto block drop-shadow-[0_6px_12px_rgba(0,0,0,0.5)]"
-                  />
-                </div>
-              );
-            })}
-
             {/* Interactive Thùng Công Đức Wooden Merit Box Fixture on Right Sanctuary Floor */}
             <button
               type="button"
@@ -2126,66 +2251,229 @@ export function TempleView({
               </span>
             </button>
 
-            {/* Golden Light Pillar FX over Devotee */}
-            {pillarActive && (
-              <div
-                aria-hidden="true"
-                style={{
-                  left: `${(devotee.x / TEMPLE_STAGE_WIDTH) * 100}%`,
-                  bottom: `${100 - (devotee.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
-                  width: '18%',
-                  height: '58%',
-                }}
-                className="pointer-events-none absolute z-[9] bg-gradient-to-t from-amber-300/45 via-amber-200/20 to-transparent blur-xs temple-pillar-fx"
-              />
-            )}
+            {/* Unified Y-Depth-Sorted Sanctuary Character Layer (back-to-front perspective: smaller y behind, larger y in front) */}
+            <div className="pointer-events-none absolute inset-0 z-[10]">
+              {/* Ambient Temple Companions on Back Sanctuary Cushions */}
+              {AMBIENT_COMPANIONS.map((comp) => {
+                const s = getPerspectiveScale(comp.y);
+                const wPct = (92 / TEMPLE_STAGE_WIDTH) * 100 * s * comp.scale;
+                return (
+                  <div
+                    key={comp.id}
+                    style={{
+                      left: `${(comp.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                      top: `${(comp.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                      width: `${wPct}%`,
+                      transform: 'translate(-50%, -100%)',
+                      zIndex: Math.round(comp.y * 10),
+                    }}
+                    className="pointer-events-none absolute"
+                  >
+                    <div className="absolute -top-4 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
+                      <DharmaNameplate
+                        name={comp.label}
+                        theme={comp.nameTheme}
+                        className="scale-90 origin-bottom max-w-[116px]"
+                      />
+                    </div>
+                    <TempleChibiCharacter
+                      pose={companionsBowing ? 'bowDeep' : 'sit'}
+                      robe={comp.robe}
+                      hair={comp.hair}
+                      haloTier={comp.haloTier}
+                      seatBase="cushion"
+                      className="w-full h-auto block"
+                    />
+                  </div>
+                );
+              })}
 
-            {/* User's 2D Chibi Devotee Character (Pink Lotus at seat, NO lotus when walking/standing/bowing before censer) */}
-            <div
-              style={{
-                left: `${(devotee.x / TEMPLE_STAGE_WIDTH) * 100}%`,
-                top: `${(devotee.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
-                width: `${devoteeWidthPct}%`,
-                transform: 'translate(-50%, -100%)',
-              }}
-              className="pointer-events-none absolute z-[14]"
-            >
-              {devotee.aura && (
-                <img
-                  src={TEMPLE_ASSETS.fx.sparkle}
-                  alt=""
+              {/* Other Simultaneous Online Visitors — Y-sorted with pink lotus & live actions */}
+              {otherOccupants.map((occ) => {
+                const seat = getSeatById(occ.seatId);
+                const vis = remoteVisuals[occ.clientId] || {
+                  x: seat.x,
+                  y: seat.y,
+                  pose: 'sit' as ChibiPose,
+                  facing: 'up' as const,
+                  walkStep: 0,
+                  xamStep: 0,
+                  aura: false,
+                  onCenserMat: false,
+                };
+                const s = getPerspectiveScale(vis.y);
+                const wPct = (124 / TEMPLE_STAGE_WIDTH) * 100 * s;
+                const holdOutfit = remoteMorphHold[occ.clientId];
+                const robeVariant = holdOutfit
+                  ? holdOutfit.robe
+                  : isValidRobe(occ.robe)
+                    ? occ.robe
+                    : 'khachVangLai';
+                const hairStyle = isValidHair(occ.hair) ? occ.hair : 'monk';
+                const occHaloTier = holdOutfit
+                  ? holdOutfit.haloTier
+                  : isValidHaloTier(occ.haloTier)
+                    ? occ.haloTier
+                    : 'none';
+                const occTheme = holdOutfit
+                  ? holdOutfit.nameTheme
+                  : isValidNameTheme(occ.nameTheme)
+                    ? occ.nameTheme
+                    : 'default';
+                const rankFx = remoteRankUpFx[occ.clientId];
+                const effectivePose =
+                  companionsBowing && vis.pose === 'sit' && !vis.onCenserMat ? 'bowDeep' : vis.pose;
+                return (
+                  <div
+                    key={occ.clientId}
+                    style={{
+                      left: `${(vis.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                      top: `${(vis.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                      width: `${wPct}%`,
+                      transform: 'translate(-50%, -100%)',
+                      zIndex: Math.round(vis.y * 10) + (vis.onCenserMat || vis.pose === 'walk' ? 2 : 0),
+                    }}
+                    className="pointer-events-none absolute group"
+                  >
+                    {rankFx && <RankUpLightAura theme={rankFx.theme} />}
+                    {vis.aura && (
+                      <img
+                        src={TEMPLE_ASSETS.fx.sparkle}
+                        alt=""
+                        aria-hidden="true"
+                        referrerPolicy="no-referrer"
+                        className="absolute -inset-3 w-[calc(100%+24px)] h-[calc(100%+24px)] object-contain opacity-85 animate-pulse"
+                      />
+                    )}
+                    <div className="absolute -top-6 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-0.5 pointer-events-none">
+                      {rankFx && (
+                        <span
+                          style={{
+                            borderColor: rankFx.theme.ring,
+                            color: rankFx.theme.labelText,
+                          }}
+                          className="px-2 py-0.5 rounded bg-[#2B0A05]/92 border text-[9px] font-bold whitespace-nowrap shadow-lg"
+                        >
+                          ✨ Thăng cấp: {rankFx.label}
+                        </span>
+                      )}
+                      <DharmaNameplate name={occ.displayName} theme={occTheme} />
+                    </div>
+                    <div
+                      style={
+                        rankFx
+                          ? ({ '--rank-glow-primary': rankFx.theme.primary } as React.CSSProperties)
+                          : undefined
+                      }
+                      className={rankFx ? 'temple-rankup-morph' : undefined}
+                    >
+                      <TempleChibiCharacter
+                        pose={effectivePose}
+                        facing={vis.facing}
+                        walkStep={vis.walkStep}
+                        xamStep={vis.xamStep}
+                        robe={robeVariant}
+                        hair={hairStyle}
+                        haloTier={occHaloTier}
+                        seatBase={vis.onCenserMat ? 'none' : 'lotus'}
+                        showHalo={vis.aura || Boolean(rankFx)}
+                        showMarker={false}
+                        className="w-full h-auto block drop-shadow-[0_6px_12px_rgba(0,0,0,0.5)]"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Golden Light Pillar FX behind Devotee */}
+              {pillarActive && (
+                <div
                   aria-hidden="true"
-                  referrerPolicy="no-referrer"
-                  className="absolute -inset-3 w-[calc(100%+24px)] h-[calc(100%+24px)] object-contain opacity-85 animate-pulse"
+                  style={{
+                    left: `${(devotee.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                    bottom: `${100 - (devotee.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                    width: '18%',
+                    height: '58%',
+                    zIndex: Math.round(devotee.y * 10) - 1,
+                  }}
+                  className="pointer-events-none absolute bg-gradient-to-t from-amber-300/45 via-amber-200/20 to-transparent blur-xs temple-pillar-fx"
                 />
               )}
 
-              <div className="absolute -top-6 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-0.5 pointer-events-none">
-                {devotee.label && (
-                  <span className="px-2 py-0.5 rounded bg-[#2B0A05]/90 border border-amber-400/70 text-[9px] font-semibold text-amber-200 whitespace-nowrap shadow">
-                    {devotee.label}
-                  </span>
+              {/* User's 2D Chibi Devotee Character (Y-sorted cleanly with all others, green triangle visible ONLY locally) */}
+              <div
+                style={{
+                  left: `${(devotee.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                  top: `${(devotee.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                  width: `${devoteeWidthPct}%`,
+                  transform: 'translate(-50%, -100%)',
+                  zIndex:
+                    Math.round(devotee.y * 10) +
+                    (devotee.onCenserMat || devotee.pose === 'walk' ? 2 : 1),
+                }}
+                className="pointer-events-none absolute"
+              >
+                {localRankUpFx && <RankUpLightAura theme={localRankUpFx.theme} />}
+                {devotee.aura && (
+                  <img
+                    src={TEMPLE_ASSETS.fx.sparkle}
+                    alt=""
+                    aria-hidden="true"
+                    referrerPolicy="no-referrer"
+                    className="absolute -inset-3 w-[calc(100%+24px)] h-[calc(100%+24px)] object-contain opacity-85 animate-pulse"
+                  />
                 )}
-                <DharmaNameplate
-                  name={effectiveDharmaName}
-                  theme={currentRank.nameTheme}
-                  rankLabel={currentRank.label}
-                />
-              </div>
 
-              <TempleChibiCharacter
-                pose={devotee.pose}
-                facing={devotee.facing}
-                walkStep={devotee.walkStep}
-                xamStep={devotee.xamStep}
-                robe={currentRank.robe}
-                hair="monk"
-                haloTier={currentRank.haloTier}
-                seatBase={devotee.onCenserMat ? 'none' : 'lotus'}
-                showHalo={devotee.aura}
-                showMarker
-                className="w-full h-auto block drop-shadow-[0_6px_12px_rgba(0,0,0,0.55)]"
-              />
+                <div className="absolute -top-6 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-0.5 pointer-events-none">
+                  {localRankUpFx ? (
+                    <span
+                      style={{
+                        borderColor: localRankUpFx.theme.ring,
+                        color: localRankUpFx.theme.labelText,
+                      }}
+                      className="px-2 py-0.5 rounded bg-[#2B0A05]/95 border text-[9px] font-bold whitespace-nowrap shadow-lg"
+                    >
+                      ✨ Thăng cấp: {localRankUpFx.label}
+                    </span>
+                  ) : (
+                    devotee.label && (
+                      <span className="px-2 py-0.5 rounded bg-[#2B0A05]/90 border border-amber-400/70 text-[9px] font-semibold text-amber-200 whitespace-nowrap shadow">
+                        {devotee.label}
+                      </span>
+                    )
+                  )}
+                  <DharmaNameplate
+                    name={effectiveDharmaName}
+                    theme={displayedRank.nameTheme}
+                    rankLabel={displayedRank.label}
+                  />
+                </div>
+
+                <div
+                  style={
+                    localRankUpFx
+                      ? ({
+                          '--rank-glow-primary': localRankUpFx.theme.primary,
+                        } as React.CSSProperties)
+                      : undefined
+                  }
+                  className={localRankUpFx ? 'temple-rankup-morph' : undefined}
+                >
+                  <TempleChibiCharacter
+                    pose={devotee.pose}
+                    facing={devotee.facing}
+                    walkStep={devotee.walkStep}
+                    xamStep={devotee.xamStep}
+                    robe={displayedRank.robe}
+                    hair="monk"
+                    haloTier={displayedRank.haloTier}
+                    seatBase={devotee.onCenserMat ? 'none' : 'lotus'}
+                    showHalo={devotee.aura || Boolean(localRankUpFx)}
+                    showMarker
+                    className="w-full h-auto block drop-shadow-[0_6px_12px_rgba(0,0,0,0.55)]"
+                  />
+                </div>
+              </div>
             </div>
 
             {/* Flying Offered Lotus Blossoms */}
