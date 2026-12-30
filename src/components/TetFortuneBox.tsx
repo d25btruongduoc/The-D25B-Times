@@ -287,6 +287,12 @@ export function TetFortuneModal({
       I_CHING_HEXAGRAMS.find((h) => h.number === drawResult.hexagramNumber) ??
       drawRandomHexagram(drawnHexagram?.number);
 
+    try {
+      localStorage.setItem(LAST_DRAW_STORAGE_KEY, String(chosenHexagram.number));
+    } catch {
+      // ignore storage errors
+    }
+
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -298,11 +304,6 @@ export function TetFortuneModal({
     shakeTimerRef.current = window.setTimeout(() => {
       setDrawnHexagram(chosenHexagram);
       setPhase('result');
-      try {
-        localStorage.setItem(LAST_DRAW_STORAGE_KEY, String(chosenHexagram.number));
-      } catch {
-        // ignore storage errors
-      }
       onDrawn?.(chosenHexagram);
     }, delayMs);
   };

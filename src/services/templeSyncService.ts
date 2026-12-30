@@ -27,6 +27,106 @@ export const MAI_TREE_UPDATED_EVENT = 'd25b-mai-tree-updated';
 const MAI_PRAYERS_STORAGE_KEY = 'd25b_mai_tree_prayers_v1';
 const TEMPLE_SESSION_STORAGE_KEY = 'd25b_temple_client_id_v1';
 const TEMPLE_LAST_SEAT_KEY = 'd25b_temple_preferred_seat_v1';
+const PUBLIC_IP_CACHE_KEY = 'd25b_detected_public_ip_v1';
+const PUBLIC_IP_CACHE_TTL_MS = 15 * 60 * 1000;
+
+let inFlightPublicIpPromise: Promise<string | null> | null = null;
+
+function isNonLocalIpString(ip: string): boolean {
+  const s = ip.trim().toLowerCase();
+  if (!s || s === '127.0.0.1' || s === '::1' || s === 'localhost') return false;
+  if (s.startsWith('10.') || s.startsWith('192.168.') || s.startsWith('169.254.')) return false;
+  if (s.startsWith('172.')) {
+    const second = Number(s.split('.')[1]);
+    if (second >= 16 && second <= 31) return false;
+  }
+  if (s.startsWith('fc') || s.startsWith('fd') || s.startsWith('fe80:')) return false;
+  return /^[0-9a-f:.]{7,45}$/i.test(s);
+}
+
+export function getCachedPublicIp(): string | null {
+  try {
+    const raw = sessionStorage.getItem(PUBLIC_IP_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { ip?: string; ts?: number };
+    if (
+      parsed.ip &&
+      typeof parsed.ts === 'number' &&
+      Date.now() - parsed.ts < PUBLIC_IP_CACHE_TTL_MS &&
+      isNonLocalIpString(parsed.ip)
+    ) {
+      return parsed.ip;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function setCachedPublicIp(ip: string): void {
+  if (!isNonLocalIpString(ip)) return;
+  try {
+    sessionStorage.setItem(PUBLIC_IP_CACHE_KEY, JSON.stringify({ ip, ts: Date.now() }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function queryExternalPublicIp(): Promise<string | null> {
+  const providers: Array<{ url: string; pick: (data: Record<string, unknown>) => unknown }> = [
+    { url: 'https://api4.ipify.org?format=json', pick: (d) => d.ip },
+    { url: 'https://api.ipify.org?format=json', pick: (d) => d.ip },
+    { url: 'https://api.bigdatacloud.net/data/client-ip', pick: (d) => d.ipString },
+    { url: 'https://ipwho.is/?fields=ip,success', pick: (d) => d.ip },
+  ];
+
+  for (const provider of providers) {
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), 2400);
+    try {
+      const res = await fetch(provider.url, { signal: ctrl.signal, cache: 'no-store' });
+      window.clearTimeout(timer);
+      if (!res.ok) continue;
+      const json = (await res.json()) as Record<string, unknown>;
+      const candidate = typeof provider.pick(json) === 'string' ? String(provider.pick(json)).trim() : '';
+      if (isNonLocalIpString(candidate)) {
+        setCachedPublicIp(candidate);
+        return candidate;
+      }
+    } catch {
+      window.clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+export async function resolveVisitorPublicIp(): Promise<string | null> {
+  const cached = getCachedPublicIp();
+  if (cached) return cached;
+  if (inFlightPublicIpPromise) return inFlightPublicIpPromise;
+
+  inFlightPublicIpPromise = (async () => {
+    try {
+      // First check if our own backend already sees a non-loopback public IP from Cloud Run/CDN headers
+      const serverCheck = await fetch('/api/client-ip', { cache: 'no-store' });
+      if (serverCheck.ok) {
+        const info = (await serverCheck.json()) as { ip?: string; isPublic?: boolean };
+        if (info.ip && info.isPublic && isNonLocalIpString(info.ip)) {
+          setCachedPublicIp(info.ip);
+          return info.ip;
+        }
+      }
+    } catch {
+      // ignore and fall through to browser IP echo lookup
+    }
+
+    return queryExternalPublicIp();
+  })().finally(() => {
+    inFlightPublicIpPromise = null;
+  });
+
+  return inFlightPublicIpPromise;
+}
 
 export function getOrCreateTempleClientId(): string {
   try {
@@ -75,11 +175,15 @@ export async function joinTemplePresence(params: {
   assignedSeatId: string;
   occupants: TempleOccupant[];
 }> {
+  const clientPublicIp = await resolveVisitorPublicIp();
   try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (clientPublicIp) headers['X-Client-Public-IP'] = clientPublicIp;
+
     const res = await fetch('/api/temple/presence/join', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      headers,
+      body: JSON.stringify({ ...params, clientPublicIp }),
     });
     if (res.ok) {
       const data = (await res.json()) as {
@@ -95,9 +199,10 @@ export async function joinTemplePresence(params: {
     // Fall back to deterministic client-only seat
   }
   const fallbackSeat = params.requestedSeatId || getSavedTempleSeatId() || DEFAULT_HOME_SEAT_ID;
+  const fallbackIp = clientPublicIp || 'Không rõ IP';
   return {
-    ip: '127.0.0.1',
-    maskedIp: '127.0.***.1',
+    ip: fallbackIp,
+    maskedIp: fallbackIp,
     assignedSeatId: fallbackSeat,
     occupants: [],
   };
@@ -108,8 +213,12 @@ export async function fetchTemplePresence(): Promise<{
   maskedIp: string;
   occupants: TempleOccupant[];
 } | null> {
+  const clientPublicIp = getCachedPublicIp();
   try {
-    const res = await fetch('/api/temple/presence', { cache: 'no-store' });
+    const res = await fetch('/api/temple/presence', {
+      cache: 'no-store',
+      headers: clientPublicIp ? { 'X-Client-Public-IP': clientPublicIp } : undefined,
+    });
     if (!res.ok) return null;
     return (await res.json()) as {
       ip: string;
@@ -136,11 +245,15 @@ export async function changeTempleSeat(params: {
   assignedSeatId?: string;
   occupants?: TempleOccupant[];
 }> {
+  const clientPublicIp = await resolveVisitorPublicIp();
   try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (clientPublicIp) headers['X-Client-Public-IP'] = clientPublicIp;
+
     const res = await fetch('/api/temple/presence/seat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      headers,
+      body: JSON.stringify({ ...params, clientPublicIp }),
     });
     const payload = (await res.json()) as {
       ok?: boolean;
@@ -355,8 +468,12 @@ function writeLocalFortuneCooldown(nextAllowedAt: number, hexagramNumber: number
 }
 
 export async function fetchFortuneStatus(): Promise<FortuneCooldownStatus> {
+  const clientPublicIp = await resolveVisitorPublicIp();
   try {
-    const res = await fetch('/api/temple/fortune/status', { cache: 'no-store' });
+    const res = await fetch('/api/temple/fortune/status', {
+      cache: 'no-store',
+      headers: clientPublicIp ? { 'X-Client-Public-IP': clientPublicIp } : undefined,
+    });
     if (res.ok) {
       const data = (await res.json()) as Partial<FortuneCooldownStatus>;
       const nextAllowedAt =
@@ -388,11 +505,15 @@ export async function fetchFortuneStatus(): Promise<FortuneCooldownStatus> {
 }
 
 export async function drawFortuneByIp(excludeNumber?: number): Promise<FortuneDrawResult> {
+  const clientPublicIp = await resolveVisitorPublicIp();
   try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (clientPublicIp) headers['X-Client-Public-IP'] = clientPublicIp;
+
     const res = await fetch('/api/temple/fortune/draw', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ excludeNumber }),
+      headers,
+      body: JSON.stringify({ excludeNumber, clientPublicIp }),
     });
     const data = (await res.json()) as Partial<FortuneDrawResult>;
     const nextAllowedAt =
@@ -498,5 +619,23 @@ export async function saveMemberTempleProgress(
     return res.ok;
   } catch {
     return false;
+  }
+}
+
+export function saveMemberTempleProgressKeepalive(
+  uid: string,
+  progress: TempleProgressState
+): void {
+  const cleanUid = uid.trim();
+  if (!cleanUid) return;
+  try {
+    void fetch('/api/temple/member-progress', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uid: cleanUid, progress }),
+      keepalive: true,
+    });
+  } catch {
+    // ignore keepalive errors
   }
 }

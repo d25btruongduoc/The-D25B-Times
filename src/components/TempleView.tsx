@@ -54,12 +54,14 @@ import { getSavedIChingHexagram, TetFortuneModal } from './TetFortuneBox';
 import {
   changeTempleSeat,
   fetchMemberTempleProgress,
+  getCachedPublicIp,
   getOrCreateTempleClientId,
   getSavedTempleSeatId,
   joinTemplePresence,
   leaveTemplePresence,
   packagePrayerToMaiTree,
   saveMemberTempleProgress,
+  saveMemberTempleProgressKeepalive,
   type TempleOccupant,
 } from '../services/templeSyncService';
 
@@ -224,7 +226,7 @@ export function TempleView({
   const [isBusy, setIsBusy] = useState(false);
 
   const [currentSeatId, setCurrentSeatId] = useState<string>(initialSeat.id);
-  const [clientIp, setClientIp] = useState<string>('Đang dò IP...');
+  const [clientIp, setClientIp] = useState<string>(() => getCachedPublicIp() || 'Đang dò IP...');
   const [occupants, setOccupants] = useState<TempleOccupant[]>([]);
 
   const [devotee, setDevotee] = useState<DevoteeVisualState>({
@@ -274,6 +276,7 @@ export function TempleView({
   const intervalsRef = useRef<number[]>([]);
   const syncedUidRef = useRef<string | null>(null);
   const isHydratingRemoteRef = useRef<boolean>(false);
+  const dirtySyncUidRef = useRef<string | null>(null);
   const progressRef = useRef<TempleProgressState>(progress);
 
   useEffect(() => {
@@ -358,11 +361,28 @@ export function TempleView({
     if (!cleanUid || isHydratingRemoteRef.current || syncedUidRef.current !== cleanUid) {
       return;
     }
+    dirtySyncUidRef.current = cleanUid;
     const timer = window.setTimeout(() => {
+      dirtySyncUidRef.current = null;
       void saveMemberTempleProgress(cleanUid, progress);
     }, 300);
     return () => window.clearTimeout(timer);
   }, [progress, isSignedIn, memberUid]);
+
+  useEffect(() => {
+    const flushDirty = () => {
+      const uid = dirtySyncUidRef.current;
+      if (uid) {
+        dirtySyncUidRef.current = null;
+        saveMemberTempleProgressKeepalive(uid, progressRef.current);
+      }
+    };
+    window.addEventListener('beforeunload', flushDirty);
+    return () => {
+      window.removeEventListener('beforeunload', flushDirty);
+      flushDirty();
+    };
+  }, []);
 
   const currentRank = useMemo(
     () => getTempleRank(progress.meritPoints, isSignedIn),
@@ -393,21 +413,38 @@ export function TempleView({
     return currentRank.label;
   }, [progress.dharmaName, memberName, prayerAuthor, currentRank.label]);
 
-  // Automatic machine IP detection & multi-user seat assignment + heartbeat
+  const presenceMetaRef = useRef({
+    displayName: effectiveDharmaName,
+    isSignedIn,
+    robe: currentRank.robe,
+    haloTier: currentRank.haloTier,
+    nameTheme: currentRank.nameTheme,
+  });
+  presenceMetaRef.current = {
+    displayName: effectiveDharmaName,
+    isSignedIn,
+    robe: currentRank.robe,
+    haloTier: currentRank.haloTier,
+    nameTheme: currentRank.nameTheme,
+  };
+  const triggerPresenceSyncRef = useRef<(() => void) | null>(null);
+
+  // Automatic machine IP detection & multi-user seat assignment + heartbeat (only leaves on unmount/unload)
   useEffect(() => {
     let active = true;
     let firstJoin = true;
 
     const syncPresence = async () => {
+      const meta = presenceMetaRef.current;
       const res = await joinTemplePresence({
         clientId,
-        displayName: effectiveDharmaName,
-        isSignedIn,
+        displayName: meta.displayName,
+        isSignedIn: meta.isSignedIn,
         requestedSeatId: firstJoin ? getSavedTempleSeatId() : currentSeatIdRef.current,
-        robe: currentRank.robe,
+        robe: meta.robe,
         hair: 'monk',
-        haloTier: currentRank.haloTier,
-        nameTheme: currentRank.nameTheme,
+        haloTier: meta.haloTier,
+        nameTheme: meta.nameTheme,
       });
       if (!active || !mountedRef.current) return;
 
@@ -433,6 +470,10 @@ export function TempleView({
       firstJoin = false;
     };
 
+    triggerPresenceSyncRef.current = () => {
+      void syncPresence();
+    };
+
     void syncPresence();
     const hb = window.setInterval(() => {
       void syncPresence();
@@ -445,12 +486,23 @@ export function TempleView({
 
     return () => {
       active = false;
+      triggerPresenceSyncRef.current = null;
       window.clearInterval(hb);
       window.removeEventListener('beforeunload', handleBeforeUnload);
       leaveTemplePresence(clientId);
     };
+  }, [clientId]);
+
+  const didMountMetaSyncRef = useRef(false);
+
+  // Refresh server-side appearance/nameplate smoothly without triggering leave beacon
+  useEffect(() => {
+    if (!didMountMetaSyncRef.current) {
+      didMountMetaSyncRef.current = true;
+      return;
+    }
+    triggerPresenceSyncRef.current?.();
   }, [
-    clientId,
     isSignedIn,
     effectiveDharmaName,
     currentRank.robe,

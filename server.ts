@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import fs from 'fs';
+import net from 'node:net';
 import path from 'path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -489,14 +490,134 @@ async function resolveLatestDriveFileId(entry: DriveCatalogEntry): Promise<strin
   return entry.fallbackFileId;
 }
 
+function cleanIpCandidate(raw: string): string {
+  let token = raw.trim().replace(/^["']|["']$/g, '');
+  if (!token || token.toLowerCase() === 'unknown') return '';
+  if (token.startsWith('[')) {
+    const endBracket = token.indexOf(']');
+    if (endBracket > 1) {
+      token = token.slice(1, endBracket);
+    }
+  } else {
+    const colonCount = (token.match(/:/g) || []).length;
+    // IPv4 with port e.g. 203.0.113.5:54321
+    if (colonCount === 1 && token.includes('.')) {
+      token = token.split(':')[0];
+    }
+  }
+  if (token.startsWith('::ffff:')) {
+    token = token.slice(7);
+  }
+  if (token === '::1') {
+    return '127.0.0.1';
+  }
+  return token.trim();
+}
+
+function isValidIp(ip: string): boolean {
+  return Boolean(ip) && net.isIP(ip) !== 0;
+}
+
+function isLoopbackOrPrivateIp(ip: string): boolean {
+  const lower = ip.toLowerCase();
+  if (lower === '::1' || lower === '::' || lower === 'localhost') return true;
+  if (net.isIPv4(lower)) {
+    const octets = lower.split('.').map((n) => Number(n));
+    if (octets.length !== 4 || octets.some((o) => Number.isNaN(o))) return true;
+    const [a, b] = octets;
+    if (a === 127 || a === 0 || a === 10) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    return false;
+  }
+  if (net.isIPv6(lower)) {
+    if (lower.startsWith('fc') || lower.startsWith('fd')) return true; // ULA
+    if (lower.startsWith('fe80:') || lower.startsWith('fe9') || lower.startsWith('fea') || lower.startsWith('feb')) {
+      return true; // link-local
+    }
+    return false;
+  }
+  return true;
+}
+
+function extractServerIpCandidates(req: Request): string[] {
+  const rawList: string[] = [];
+  const pushVal = (val: string | string[] | undefined) => {
+    if (!val) return;
+    if (Array.isArray(val)) {
+      val.forEach((v) => rawList.push(v));
+    } else {
+      rawList.push(val);
+    }
+  };
+
+  pushVal(req.headers['cf-connecting-ip']);
+  pushVal(req.headers['true-client-ip']);
+  pushVal(req.headers['x-appengine-user-ip']);
+  pushVal(req.headers['x-envoy-external-address']);
+  pushVal(req.headers['fastly-client-ip']);
+  pushVal(req.headers['x-real-ip']);
+  pushVal(req.headers['x-client-ip']);
+
+  const xff = req.headers['x-forwarded-for'];
+  if (Array.isArray(xff)) {
+    xff.forEach((entry) => entry.split(',').forEach((part) => rawList.push(part)));
+  } else if (typeof xff === 'string') {
+    xff.split(',').forEach((part) => rawList.push(part));
+  }
+
+  const forwarded = req.headers['forwarded'];
+  if (typeof forwarded === 'string') {
+    const matches = forwarded.matchAll(/for=([^;,\s]+)/gi);
+    for (const m of matches) {
+      if (m[1]) rawList.push(m[1]);
+    }
+  }
+
+  if (req.ip) rawList.push(req.ip);
+  if (req.socket?.remoteAddress) rawList.push(req.socket.remoteAddress);
+
+  return rawList.map(cleanIpCandidate).filter(isValidIp);
+}
+
+function resolveRequestIp(req: Request, allowClientHint = true): {
+  ip: string;
+  isPublic: boolean;
+  source: 'proxy-header' | 'client-public' | 'socket';
+} {
+  const serverCandidates = extractServerIpCandidates(req);
+  const publicHeaderIp = serverCandidates.find((ip) => !isLoopbackOrPrivateIp(ip));
+  if (publicHeaderIp) {
+    return { ip: publicHeaderIp, isPublic: true, source: 'proxy-header' };
+  }
+
+  if (allowClientHint) {
+    const headerHint =
+      typeof req.headers['x-client-public-ip'] === 'string'
+        ? req.headers['x-client-public-ip']
+        : '';
+    const bodyHint =
+      typeof req.body?.clientPublicIp === 'string' ? req.body.clientPublicIp : '';
+    for (const rawHint of [headerHint, bodyHint]) {
+      const cleaned = cleanIpCandidate(rawHint);
+      if (isValidIp(cleaned) && !isLoopbackOrPrivateIp(cleaned)) {
+        return { ip: cleaned, isPublic: true, source: 'client-public' };
+      }
+    }
+  }
+
+  const fallbackIp = serverCandidates[0] || '127.0.0.1';
+  return {
+    ip: fallbackIp,
+    isPublic: !isLoopbackOrPrivateIp(fallbackIp),
+    source: 'socket',
+  };
+}
+
 function getClientKey(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  const raw = Array.isArray(forwarded)
-    ? forwarded[0]
-    : typeof forwarded === 'string'
-      ? forwarded.split(',')[0]
-      : req.ip || 'anonymous';
-  return raw.trim() || 'anonymous';
+  return resolveRequestIp(req).ip || 'anonymous';
 }
 
 function readPublicFirebaseConfig(): Record<string, string> | null {
@@ -610,11 +731,9 @@ async function startServer() {
   const templePresence = new Map<string, TemplePresenceRecord>();
 
   function normalizeClientIp(raw: string): string {
-    const trimmed = raw.trim();
-    if (!trimmed) return '127.0.0.1';
-    if (trimmed.startsWith('::ffff:')) return trimmed.slice(7);
-    if (trimmed === '::1') return '127.0.0.1';
-    return trimmed;
+    const cleaned = cleanIpCandidate(raw);
+    if (!cleaned) return '127.0.0.1';
+    return cleaned;
   }
 
   function maskIpAddress(ip: string): string {
@@ -729,27 +848,31 @@ async function startServer() {
   }
 
   app.get('/api/client-ip', (req: Request, res: Response) => {
-    const ip = normalizeClientIp(getClientKey(req));
+    const resolved = resolveRequestIp(req);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
-      ip,
-      maskedIp: maskIpAddress(ip),
+      ip: resolved.ip,
+      isPublic: resolved.isPublic,
+      source: resolved.source,
+      maskedIp: maskIpAddress(resolved.ip),
       seatPoolSize: TEMPLE_SEAT_IDS.length,
     });
   });
 
   app.get('/api/temple/presence', (req: Request, res: Response) => {
-    const ip = normalizeClientIp(getClientKey(req));
+    const resolved = resolveRequestIp(req);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
-      ip,
-      maskedIp: maskIpAddress(ip),
+      ip: resolved.ip,
+      isPublic: resolved.isPublic,
+      maskedIp: maskIpAddress(resolved.ip),
       occupants: publicOccupants(),
     });
   });
 
   app.post('/api/temple/presence/join', (req: Request, res: Response) => {
-    const ip = normalizeClientIp(getClientKey(req));
+    const resolved = resolveRequestIp(req);
+    const ip = resolved.ip;
     const maskedIp = maskIpAddress(ip);
     const clientId =
       typeof req.body?.clientId === 'string' && req.body.clientId.trim()
