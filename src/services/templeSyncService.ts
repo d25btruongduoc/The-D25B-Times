@@ -7,6 +7,7 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -20,7 +21,11 @@ import {
   TEMPLE_SERVER_CAPACITY,
   TEMPLE_SERVER_IDS,
 } from '../data/templeSeats';
-import type { TempleProgressState } from '../data/templeData';
+import {
+  TEMPLE_RECONCILE_SHIELD_MS,
+  type TempleCombatSkillId,
+  type TempleProgressState,
+} from '../data/templeData';
 import type { ChibiHaloTier, DharmaNameTheme } from '../components/TempleChibiCharacter';
 import {
   ensureFirebaseReady,
@@ -52,6 +57,39 @@ export interface TempleOccupant {
   action?: TemplePresenceAction;
   lastSeenMs?: number;
 }
+
+export interface TempleSkillEvent {
+  eventId: string;
+  casterClientId: string;
+  casterName: string;
+  serverId: string;
+  skill: TempleCombatSkillId;
+  targetClientId: string;
+  targetName: string;
+  sanskritText: string;
+  durationMs: number;
+  createdAtMs: number;
+}
+
+export interface TempleServerPeaceSeal {
+  serverId: string;
+  casterClientId: string;
+  casterName: string;
+  durationMs: number;
+  activatedAtMs: number;
+}
+
+export interface TempleChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  nameTheme: DharmaNameTheme;
+  text: string;
+  createdAtMs: number;
+}
+
+export const TEMPLE_CHAT_MAX_MESSAGES = 12;
+export const TEMPLE_CHAT_MAX_LENGTH = 200;
 
 export interface MaiPrayerEnvelope {
   id: string;
@@ -1136,7 +1174,12 @@ export async function publishTempleAction(params: {
 export function leaveTemplePresence(clientId: string): void {
   const cleanId = sanitizeId(clientId);
   void ensureFirebaseReady()
-    .then(({ db }) => deleteDoc(doc(db, 'temple_presence', cleanId)))
+    .then(({ db }) =>
+      Promise.all([
+        deleteDoc(doc(db, 'temple_presence', cleanId)).catch(() => undefined),
+        deleteDoc(doc(db, 'temple_skill_events', cleanId)).catch(() => undefined),
+      ])
+    )
     .catch(() => {
       // Best-effort presence cleanup on unmount/unload
     });
@@ -1157,6 +1200,394 @@ export function leaveTemplePresence(clientId: string): void {
   } catch {
     // ignore beacon errors
   }
+}
+
+interface FirestoreSkillEventDoc {
+  eventId?: string;
+  casterClientId?: string;
+  casterName?: string;
+  serverId?: string;
+  skill?: string;
+  targetClientId?: string;
+  targetName?: string;
+  sanskritText?: string;
+  durationMs?: number;
+  visibility?: string;
+  createdAt?: Timestamp | null;
+}
+
+interface FirestoreServerSealDoc {
+  serverId?: string;
+  casterClientId?: string;
+  casterName?: string;
+  durationMs?: number;
+  visibility?: string;
+  activatedAt?: Timestamp | null;
+}
+
+function sanitizeSkillId(raw?: string): TempleCombatSkillId {
+  if (raw === 'splash' || raw === 'chant' || raw === 'reconcile') return raw;
+  return 'splash';
+}
+
+export async function publishTempleSkillEvent(params: {
+  eventId: string;
+  casterClientId: string;
+  casterName: string;
+  serverId: string;
+  skill: TempleCombatSkillId;
+  targetClientId: string;
+  targetName: string;
+  sanskritText?: string;
+  durationMs: number;
+}): Promise<{ mode: 'firestore' | 'server' | 'offline' }> {
+  const cleanCasterId = sanitizeId(params.casterClientId);
+  const cleanEventId = sanitizeId(params.eventId, `sk-${Date.now()}`);
+  const cleanServerId = sanitizeServerId(params.serverId);
+  const cleanSkill = sanitizeSkillId(params.skill);
+  const cleanCasterName = params.casterName.trim().slice(0, 42) || 'Phật tử D25B';
+  const cleanTargetId = sanitizeId(params.targetClientId, 'all');
+  const cleanTargetName = params.targetName.trim().slice(0, 42) || 'Chúng sanh';
+  const cleanSanskrit = (params.sanskritText || '').trim().slice(0, 160);
+  const cleanDurationMs = Math.max(5000, Math.min(35_000, Math.floor(params.durationMs)));
+
+  // 1) Primary Firestore real-time skill + peace seal broadcast
+  try {
+    const { db } = await ensureFirebaseReady();
+    const skillPath = `temple_skill_events/${cleanCasterId}`;
+    try {
+      await setDoc(doc(db, 'temple_skill_events', cleanCasterId), {
+        eventId: cleanEventId,
+        casterClientId: cleanCasterId,
+        casterName: cleanCasterName,
+        serverId: cleanServerId,
+        skill: cleanSkill,
+        targetClientId: cleanTargetId,
+        targetName: cleanTargetName,
+        sanskritText: cleanSanskrit,
+        durationMs: cleanDurationMs,
+        visibility: 'public',
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, skillPath);
+    }
+
+    if (cleanSkill === 'reconcile') {
+      const sealPath = `temple_server_seals/${cleanServerId}`;
+      try {
+        await setDoc(doc(db, 'temple_server_seals', cleanServerId), {
+          serverId: cleanServerId,
+          casterClientId: cleanCasterId,
+          casterName: cleanCasterName,
+          durationMs: cleanDurationMs,
+          visibility: 'public',
+          activatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, sealPath);
+      }
+    }
+
+    return { mode: 'firestore' };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('Missing or insufficient permissions') || msg.includes('PERMISSION_DENIED')) {
+      throw err;
+    }
+  }
+
+  // 2) Express server fallback
+  try {
+    const res = await fetch('/api/temple/skills/cast', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        eventId: cleanEventId,
+        casterClientId: cleanCasterId,
+        casterName: cleanCasterName,
+        serverId: cleanServerId,
+        skill: cleanSkill,
+        targetClientId: cleanTargetId,
+        targetName: cleanTargetName,
+        sanskritText: cleanSanskrit,
+        durationMs: cleanDurationMs,
+      }),
+    });
+    if (res.ok) return { mode: 'server' };
+  } catch {
+    // non-fatal offline fallback
+  }
+
+  return { mode: 'offline' };
+}
+
+export async function subscribeFirestoreTempleSkills(params: {
+  onEvents: (events: TempleSkillEvent[]) => void;
+  onSeals: (seals: TempleServerPeaceSeal[]) => void;
+  onError?: (err: unknown) => void;
+}): Promise<(() => void) | null> {
+  try {
+    const { db } = await ensureFirebaseReady();
+    const eventsQuery = query(
+      collection(db, 'temple_skill_events'),
+      where('visibility', '==', 'public'),
+      limit(60)
+    );
+    const sealsQuery = query(
+      collection(db, 'temple_server_seals'),
+      where('visibility', '==', 'public'),
+      limit(10)
+    );
+
+    const unsubEvents = onSnapshot(
+      eventsQuery,
+      (snap) => {
+        const now = Date.now();
+        const parsed: TempleSkillEvent[] = [];
+        for (const d of snap.docs) {
+          const raw = d.data() as FirestoreSkillEventDoc;
+          const createdAtMs = raw.createdAt?.toMillis ? raw.createdAt.toMillis() : now;
+          if (now - createdAtMs > 45_000) continue;
+          parsed.push({
+            eventId: sanitizeId(raw.eventId || d.id),
+            casterClientId: sanitizeId(raw.casterClientId || d.id),
+            casterName: (raw.casterName || 'Phật tử D25B').slice(0, 42),
+            serverId: sanitizeServerId(raw.serverId),
+            skill: sanitizeSkillId(raw.skill),
+            targetClientId: sanitizeId(raw.targetClientId || 'all', 'all'),
+            targetName: (raw.targetName || 'Chúng sanh').slice(0, 42),
+            sanskritText: (raw.sanskritText || '').slice(0, 160),
+            durationMs:
+              typeof raw.durationMs === 'number'
+                ? Math.max(5000, Math.min(35_000, Math.floor(raw.durationMs)))
+                : 10_000,
+            createdAtMs,
+          });
+        }
+        params.onEvents(parsed);
+      },
+      (error) => {
+        if (params.onError) params.onError(error);
+        else handleFirestoreError(error, OperationType.LIST, 'temple_skill_events');
+      }
+    );
+
+    const unsubSeals = onSnapshot(
+      sealsQuery,
+      (snap) => {
+        const now = Date.now();
+        const seals: TempleServerPeaceSeal[] = [];
+        for (const d of snap.docs) {
+          const raw = d.data() as FirestoreServerSealDoc;
+          const activatedAtMs = raw.activatedAt?.toMillis ? raw.activatedAt.toMillis() : now;
+          const durationMs =
+            typeof raw.durationMs === 'number'
+              ? Math.max(10_000, Math.min(35_000, Math.floor(raw.durationMs)))
+              : 30_000;
+          if (now - activatedAtMs >= durationMs + TEMPLE_RECONCILE_SHIELD_MS) continue;
+          seals.push({
+            serverId: sanitizeServerId(raw.serverId || d.id),
+            casterClientId: sanitizeId(raw.casterClientId || 'unknown'),
+            casterName: (raw.casterName || 'Phật tử D25B').slice(0, 42),
+            durationMs,
+            activatedAtMs,
+          });
+        }
+        params.onSeals(seals);
+      },
+      (error) => {
+        if (params.onError) params.onError(error);
+        else handleFirestoreError(error, OperationType.LIST, 'temple_server_seals');
+      }
+    );
+
+    return () => {
+      unsubEvents();
+      unsubSeals();
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchTempleSkillState(): Promise<{
+  events: TempleSkillEvent[];
+  seals: TempleServerPeaceSeal[];
+} | null> {
+  try {
+    const res = await fetch('/api/temple/skills/state', { cache: 'no-store' });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) return null;
+    const data = (await res.json()) as {
+      events?: TempleSkillEvent[];
+      seals?: TempleServerPeaceSeal[];
+    };
+    return {
+      events: Array.isArray(data.events) ? data.events : [],
+      seals: Array.isArray(data.seals) ? data.seals : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeChatMessages(rawList: unknown): TempleChatMessage[] {
+  if (!Array.isArray(rawList)) return [];
+  const valid: TempleChatMessage[] = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const text = typeof r.text === 'string' ? r.text.trim().slice(0, TEMPLE_CHAT_MAX_LENGTH) : '';
+    if (!text) continue;
+    valid.push({
+      id: sanitizeId(typeof r.id === 'string' ? r.id : `msg-${Date.now()}`),
+      senderId: sanitizeId(typeof r.senderId === 'string' ? r.senderId : 'guest'),
+      senderName:
+        typeof r.senderName === 'string' && r.senderName.trim()
+          ? r.senderName.trim().slice(0, 42)
+          : 'Khách Vãng Lai',
+      nameTheme: sanitizeNameTheme(typeof r.nameTheme === 'string' ? r.nameTheme : 'default'),
+      text,
+      createdAtMs:
+        typeof r.createdAtMs === 'number' && Number.isFinite(r.createdAtMs) && r.createdAtMs > 0
+          ? Math.floor(r.createdAtMs)
+          : Date.now(),
+    });
+  }
+  return valid.slice(-TEMPLE_CHAT_MAX_MESSAGES);
+}
+
+export async function subscribeFirestoreTempleChat(params: {
+  serverId: string;
+  onMessages: (messages: TempleChatMessage[]) => void;
+  onError?: (err: unknown) => void;
+}): Promise<(() => void) | null> {
+  const cleanServerId = sanitizeServerId(params.serverId);
+  try {
+    const { db } = await ensureFirebaseReady();
+    const path = `temple_server_chats/${cleanServerId}`;
+    return onSnapshot(
+      doc(db, 'temple_server_chats', cleanServerId),
+      (snap) => {
+        if (!snap.exists()) {
+          params.onMessages([]);
+          return;
+        }
+        const data = snap.data() as { messages?: unknown };
+        params.onMessages(sanitizeChatMessages(data.messages));
+      },
+      (error) => {
+        if (params.onError) params.onError(error);
+        else handleFirestoreError(error, OperationType.GET, path);
+      }
+    );
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchTempleServerChat(
+  serverId: string
+): Promise<TempleChatMessage[] | null> {
+  const cleanServerId = sanitizeServerId(serverId);
+  try {
+    const res = await fetch(`/api/temple/chat/${encodeURIComponent(cleanServerId)}`, {
+      cache: 'no-store',
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok || !contentType.includes('application/json')) return null;
+    const data = (await res.json()) as { messages?: unknown };
+    return sanitizeChatMessages(data.messages);
+  } catch {
+    return null;
+  }
+}
+
+export async function sendTempleChatMessage(params: {
+  serverId: string;
+  senderId: string;
+  senderName: string;
+  nameTheme: DharmaNameTheme;
+  text: string;
+}): Promise<{ ok: boolean; message?: TempleChatMessage; messages?: TempleChatMessage[]; mode: 'firestore' | 'server' | 'offline' }> {
+  const cleanServerId = sanitizeServerId(params.serverId);
+  const cleanSenderId = sanitizeId(params.senderId);
+  const cleanSenderName = params.senderName.trim().slice(0, 42) || 'Khách Vãng Lai';
+  const cleanTheme = sanitizeNameTheme(params.nameTheme);
+  const cleanText = params.text.trim().slice(0, TEMPLE_CHAT_MAX_LENGTH);
+  if (!cleanText) return { ok: false, mode: 'offline' };
+
+  const newMsg: TempleChatMessage = {
+    id: sanitizeId(`msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
+    senderId: cleanSenderId,
+    senderName: cleanSenderName,
+    nameTheme: cleanTheme,
+    text: cleanText,
+    createdAtMs: Math.floor(Date.now()),
+  };
+
+  // 1) Primary Firestore atomic rolling window (keeps strictly latest 12 messages per server)
+  try {
+    const { db } = await ensureFirebaseReady();
+    const ref = doc(db, 'temple_server_chats', cleanServerId);
+    const path = `temple_server_chats/${cleanServerId}`;
+    let savedList: TempleChatMessage[] = [newMsg];
+    try {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        const existing = snap.exists()
+          ? sanitizeChatMessages((snap.data() as { messages?: unknown }).messages)
+          : [];
+        const nextList = [...existing, newMsg].slice(-TEMPLE_CHAT_MAX_MESSAGES);
+        savedList = nextList;
+        if (snap.exists()) {
+          tx.update(ref, {
+            messages: nextList,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          tx.set(ref, {
+            serverId: cleanServerId,
+            messages: nextList,
+            visibility: 'public',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
+    return { ok: true, message: newMsg, messages: savedList, mode: 'firestore' };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('Missing or insufficient permissions') || msg.includes('PERMISSION_DENIED')) {
+      throw err;
+    }
+  }
+
+  // 2) Express server fallback
+  try {
+    const res = await fetch(`/api/temple/chat/${encodeURIComponent(cleanServerId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newMsg),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (res.ok && contentType.includes('application/json')) {
+      const data = (await res.json()) as { messages?: unknown };
+      return {
+        ok: true,
+        message: newMsg,
+        messages: sanitizeChatMessages(data.messages),
+        mode: 'server',
+      };
+    }
+  } catch {
+    // offline fallback
+  }
+
+  return { ok: true, message: newMsg, mode: 'offline' };
 }
 
 export function loadLocalMaiTreePrayers(): MaiPrayerEnvelope[] {

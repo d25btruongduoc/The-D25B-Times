@@ -343,6 +343,78 @@
         "dharmaName",
         "updatedAt"
       ]
+    },
+    "TempleSkillEvent": {
+      "title": "TempleSkillEvent",
+      "description": "Real-time temple combat/interaction skill broadcast (splash water, Sanskrit chant stun, or Hoà Giải peace seal).",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "casterClientId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "casterName": { "type": "string", "minLength": 1, "maxLength": 42 },
+        "serverId": { "type": "string", "enum": ["sv-1", "sv-2", "sv-3", "sv-4", "sv-5"] },
+        "skill": { "type": "string", "enum": ["splash", "chant", "reconcile"] },
+        "targetClientId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetName": { "type": "string", "minLength": 1, "maxLength": 42 },
+        "sanskritText": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "durationMs": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "eventId",
+        "casterClientId",
+        "casterName",
+        "serverId",
+        "skill",
+        "targetClientId",
+        "targetName",
+        "sanskritText",
+        "durationMs",
+        "visibility",
+        "createdAt"
+      ]
+    },
+    "TempleServerSeal": {
+      "title": "TempleServerSeal",
+      "description": "Active 30-second Hoà Giải server-wide lock seal per temple server channel.",
+      "type": "object",
+      "properties": {
+        "serverId": { "type": "string", "enum": ["sv-1", "sv-2", "sv-3", "sv-4", "sv-5"] },
+        "casterClientId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "casterName": { "type": "string", "minLength": 1, "maxLength": 42 },
+        "durationMs": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "activatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "serverId",
+        "casterClientId",
+        "casterName",
+        "durationMs",
+        "visibility",
+        "activatedAt"
+      ]
+    },
+    "TempleServerChat": {
+      "title": "TempleServerChat",
+      "description": "Bounded rolling chat log (max 12 latest messages) per temple server channel, accessible to both signed-in and guest visitors.",
+      "type": "object",
+      "properties": {
+        "serverId": { "type": "string", "enum": ["sv-1", "sv-2", "sv-3", "sv-4", "sv-5"] },
+        "messages": {
+          "type": "array",
+          "description": "Bounded list of up to 12 most recent chat message maps { id, senderId, senderName, nameTheme, text, createdAtMs }."
+        },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "serverId",
+        "messages",
+        "visibility",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -385,6 +457,18 @@
     "/temple_member_progress/{userId}": {
       "schema": { "$ref": "#/entities/TempleMemberProgress" },
       "description": "Owner-only auto-saved An Lac Tu progress for signed-in members."
+    },
+    "/temple_skill_events/{casterClientId}": {
+      "schema": { "$ref": "#/entities/TempleSkillEvent" },
+      "description": "Real-time temple combat/interaction skill events per caster."
+    },
+    "/temple_server_seals/{serverId}": {
+      "schema": { "$ref": "#/entities/TempleServerSeal" },
+      "description": "Active 30s Hoà Giải peace seal per temple server channel."
+    },
+    "/temple_server_chats/{serverId}": {
+      "schema": { "$ref": "#/entities/TempleServerChat" },
+      "description": "Per-server compact real-time chat room (max 12 latest messages, Dharma names only)."
     }
   }
 }

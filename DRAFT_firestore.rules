@@ -364,6 +364,124 @@ service cloud.firestore {
         data.lastSeen is timestamp;
     }
 
+    function isValidTempleSkillId(val) {
+      return val is string && val.size() >= 5 && val.size() <= 9 && val in ['splash', 'chant', 'reconcile'];
+    }
+
+    function isValidTempleSkillEvent(data, casterId) {
+      return data.keys().hasAll([
+          'eventId',
+          'casterClientId',
+          'casterName',
+          'serverId',
+          'skill',
+          'targetClientId',
+          'targetName',
+          'sanskritText',
+          'durationMs',
+          'visibility',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'eventId',
+          'casterClientId',
+          'casterName',
+          'serverId',
+          'skill',
+          'targetClientId',
+          'targetName',
+          'sanskritText',
+          'durationMs',
+          'visibility',
+          'createdAt'
+        ]) &&
+        isValidId(data.eventId) && data.eventId.size() <= 80 &&
+        isValidId(data.casterClientId) && data.casterClientId.size() <= 80 && data.casterClientId == casterId &&
+        data.casterName is string && data.casterName.size() >= 1 && data.casterName.size() <= 42 &&
+        isValidTempleServerId(data.serverId) &&
+        isValidTempleSkillId(data.skill) &&
+        isValidId(data.targetClientId) && data.targetClientId.size() <= 80 &&
+        data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 42 &&
+        data.sanskritText is string && data.sanskritText.size() <= 160 &&
+        data.durationMs is int && data.durationMs >= 5000 && data.durationMs <= 35000 &&
+        data.visibility is string && data.visibility.size() == 6 && data.visibility == 'public' &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidTempleServerSeal(data, srvId) {
+      return data.keys().hasAll([
+          'serverId',
+          'casterClientId',
+          'casterName',
+          'durationMs',
+          'visibility',
+          'activatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'serverId',
+          'casterClientId',
+          'casterName',
+          'durationMs',
+          'visibility',
+          'activatedAt'
+        ]) &&
+        isValidTempleServerId(data.serverId) && data.serverId == srvId &&
+        isValidId(data.casterClientId) && data.casterClientId.size() <= 80 &&
+        data.casterName is string && data.casterName.size() >= 1 && data.casterName.size() <= 42 &&
+        data.durationMs is int && data.durationMs >= 10000 && data.durationMs <= 35000 &&
+        data.visibility is string && data.visibility.size() == 6 && data.visibility == 'public' &&
+        data.activatedAt is timestamp;
+    }
+
+    function isValidTempleChatItem(item) {
+      return item is map &&
+        item.keys().hasAll([
+          'id',
+          'senderId',
+          'senderName',
+          'nameTheme',
+          'text',
+          'createdAtMs'
+        ]) &&
+        item.keys().hasOnly([
+          'id',
+          'senderId',
+          'senderName',
+          'nameTheme',
+          'text',
+          'createdAtMs'
+        ]) &&
+        isValidId(item.id) && item.id.size() <= 80 &&
+        isValidId(item.senderId) && item.senderId.size() <= 80 &&
+        item.senderName is string && item.senderName.size() >= 1 && item.senderName.size() <= 42 &&
+        isValidTempleNameTheme(item.nameTheme) &&
+        item.text is string && item.text.size() >= 1 && item.text.size() <= 200 &&
+        item.createdAtMs is int && item.createdAtMs > 0;
+    }
+
+    function isValidTempleServerChat(data, srvId) {
+      return data.keys().hasAll([
+          'serverId',
+          'messages',
+          'visibility',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'serverId',
+          'messages',
+          'visibility',
+          'updatedAt'
+        ]) &&
+        isValidTempleServerId(data.serverId) && data.serverId == srvId &&
+        data.messages is list &&
+        data.messages.size() >= 1 &&
+        data.messages.size() <= 12 &&
+        isValidTempleChatItem(data.messages[0]) &&
+        isValidTempleChatItem(data.messages[data.messages.size() - 1]) &&
+        data.visibility is string && data.visibility.size() == 6 && data.visibility == 'public' &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidTempleMaiPrayer(data, prayerId) {
       return data.keys().hasAll([
           'id',
@@ -686,6 +804,76 @@ service cloud.firestore {
         ]);
 
       allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // 10. Real-time An Lạc Tự combat/interaction skill broadcasts
+    match /temple_skill_events/{casterClientId} {
+      allow get: if isValidId(casterClientId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+
+      allow create: if isValidId(casterClientId) &&
+        isValidTempleSkillEvent(incoming(), casterClientId) &&
+        incoming().createdAt == request.time;
+
+      allow update: if isValidId(casterClientId) &&
+        isValidTempleSkillEvent(incoming(), casterClientId) &&
+        incoming().casterClientId == existing().casterClientId &&
+        incoming().createdAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'eventId',
+          'casterName',
+          'serverId',
+          'skill',
+          'targetClientId',
+          'targetName',
+          'sanskritText',
+          'durationMs',
+          'createdAt'
+        ]);
+
+      allow delete: if isValidId(casterClientId) && existing().visibility == 'public';
+    }
+
+    // 11. Active 30s Hoà Giải peace seal per temple server channel
+    match /temple_server_seals/{serverId} {
+      allow get: if isValidId(serverId) && isValidTempleServerId(serverId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+
+      allow create: if isValidId(serverId) &&
+        isValidTempleServerSeal(incoming(), serverId) &&
+        incoming().activatedAt == request.time;
+
+      allow update: if isValidId(serverId) &&
+        isValidTempleServerSeal(incoming(), serverId) &&
+        incoming().serverId == existing().serverId &&
+        incoming().activatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'casterClientId',
+          'casterName',
+          'durationMs',
+          'activatedAt'
+        ]);
+    }
+
+    // 12. Per-server compact temple chat room (max 12 latest messages, Dharma names only, open to signed-in & guests)
+    match /temple_server_chats/{serverId} {
+      allow get: if isValidId(serverId) && isValidTempleServerId(serverId) && (resource == null || existing().visibility == 'public');
+      allow list: if existing().visibility == 'public';
+
+      allow create: if isValidId(serverId) &&
+        isValidTempleServerId(serverId) &&
+        isValidTempleServerChat(incoming(), serverId) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(serverId) &&
+        isValidTempleServerId(serverId) &&
+        isValidTempleServerChat(incoming(), serverId) &&
+        incoming().serverId == existing().serverId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'messages',
+          'updatedAt'
+        ]);
     }
   }
 }

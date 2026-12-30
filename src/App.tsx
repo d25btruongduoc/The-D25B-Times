@@ -434,6 +434,8 @@ export default function App() {
             <TempleView
               memberName={memberLabel}
               memberUid={currentUser?.uid ?? null}
+              memberEmail={currentUser?.email ?? null}
+              memberEmailVerified={Boolean(currentUser?.emailVerified)}
               isSignedIn={Boolean(currentUser)}
               onOpenMemberModal={() => setIsMemberModalOpen(true)}
             />

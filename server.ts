@@ -737,6 +737,44 @@ async function startServer() {
   const MAI_PRAYERS_FILE = path.resolve(__dirname, 'server', 'mai-prayers.json');
   const templePresence = new Map<string, TemplePresenceRecord>();
 
+  interface ServerTempleSkillEvent {
+    eventId: string;
+    casterClientId: string;
+    casterName: string;
+    serverId: string;
+    skill: 'splash' | 'chant' | 'reconcile';
+    targetClientId: string;
+    targetName: string;
+    sanskritText: string;
+    durationMs: number;
+    createdAtMs: number;
+  }
+
+  interface ServerPeaceSeal {
+    serverId: string;
+    casterClientId: string;
+    casterName: string;
+    durationMs: number;
+    activatedAtMs: number;
+  }
+
+  const templeSkillEventsByCaster = new Map<string, ServerTempleSkillEvent>();
+  const templePeaceSealsByServer = new Map<string, ServerPeaceSeal>();
+
+  function pruneStaleSkillState(): void {
+    const now = Date.now();
+    for (const [cid, ev] of templeSkillEventsByCaster.entries()) {
+      if (now - ev.createdAtMs > 45_000) {
+        templeSkillEventsByCaster.delete(cid);
+      }
+    }
+    for (const [sid, seal] of templePeaceSealsByServer.entries()) {
+      if (now - seal.activatedAtMs >= seal.durationMs + 10_000) {
+        templePeaceSealsByServer.delete(sid);
+      }
+    }
+  }
+
   function normalizeClientIp(raw: string): string {
     const cleaned = cleanIpCandidate(raw);
     if (!cleaned) return '127.0.0.1';
@@ -1191,8 +1229,165 @@ async function startServer() {
     }
     if (clientId) {
       templePresence.delete(clientId);
+      templeSkillEventsByCaster.delete(clientId);
     }
     res.status(204).end();
+  });
+
+  app.get('/api/temple/skills/state', (_req: Request, res: Response) => {
+    pruneStaleSkillState();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      events: Array.from(templeSkillEventsByCaster.values()),
+      seals: Array.from(templePeaceSealsByServer.values()),
+    });
+  });
+
+  app.post('/api/temple/skills/cast', (req: Request, res: Response) => {
+    const casterClientId =
+      typeof req.body?.casterClientId === 'string'
+        ? req.body.casterClientId.trim().slice(0, 80)
+        : '';
+    const eventId =
+      typeof req.body?.eventId === 'string' && req.body.eventId.trim()
+        ? req.body.eventId.trim().slice(0, 80)
+        : `sk-${Date.now()}`;
+    const rawSkill = typeof req.body?.skill === 'string' ? req.body.skill.trim() : '';
+    const skill: ServerTempleSkillEvent['skill'] =
+      rawSkill === 'splash' || rawSkill === 'chant' || rawSkill === 'reconcile'
+        ? rawSkill
+        : 'splash';
+
+    if (!casterClientId) {
+      res.status(400).json({ error: 'Thiếu định danh người dùng chiêu thức.' });
+      return;
+    }
+
+    const serverId = normalizeServerId(
+      typeof req.body?.serverId === 'string' ? req.body.serverId.trim() : undefined
+    );
+    const casterName =
+      typeof req.body?.casterName === 'string' && req.body.casterName.trim()
+        ? req.body.casterName.trim().slice(0, 42)
+        : 'Phật tử D25B';
+    const targetClientId =
+      typeof req.body?.targetClientId === 'string' && req.body.targetClientId.trim()
+        ? req.body.targetClientId.trim().slice(0, 80)
+        : 'all';
+    const targetName =
+      typeof req.body?.targetName === 'string' && req.body.targetName.trim()
+        ? req.body.targetName.trim().slice(0, 42)
+        : 'Chúng sanh';
+    const sanskritText =
+      typeof req.body?.sanskritText === 'string' ? req.body.sanskritText.trim().slice(0, 160) : '';
+    const rawDuration = Number(req.body?.durationMs);
+    const durationMs =
+      Number.isFinite(rawDuration) && rawDuration >= 5000 && rawDuration <= 35_000
+        ? Math.floor(rawDuration)
+        : skill === 'reconcile'
+          ? 30_000
+          : skill === 'chant'
+            ? 10_000
+            : 12_000;
+
+    const now = Date.now();
+    const record: ServerTempleSkillEvent = {
+      eventId,
+      casterClientId,
+      casterName,
+      serverId,
+      skill,
+      targetClientId,
+      targetName,
+      sanskritText,
+      durationMs,
+      createdAtMs: now,
+    };
+
+    templeSkillEventsByCaster.set(casterClientId, record);
+
+    if (skill === 'reconcile') {
+      templePeaceSealsByServer.set(serverId, {
+        serverId,
+        casterClientId,
+        casterName,
+        durationMs,
+        activatedAtMs: now,
+      });
+    }
+
+    pruneStaleSkillState();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      event: record,
+      events: Array.from(templeSkillEventsByCaster.values()),
+      seals: Array.from(templePeaceSealsByServer.values()),
+    });
+  });
+
+  // ---- An Lạc Tự: Per-Server Compact Chat Fallback (max 12 latest messages) ----
+  interface ServerTempleChatMessage {
+    id: string;
+    senderId: string;
+    senderName: string;
+    nameTheme: string;
+    text: string;
+    createdAtMs: number;
+  }
+  const TEMPLE_CHAT_MAX_MESSAGES = 12;
+  const VALID_CHAT_THEMES = new Set(['default', 'green', 'navy', 'brightYellow', 'rainbow']);
+  const templeChatByServer = new Map<string, ServerTempleChatMessage[]>();
+
+  app.get('/api/temple/chat/:serverId', (req: Request, res: Response) => {
+    const serverId = normalizeServerId(req.params.serverId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      serverId,
+      messages: templeChatByServer.get(serverId) || [],
+    });
+  });
+
+  app.post('/api/temple/chat/:serverId', (req: Request, res: Response) => {
+    const serverId = normalizeServerId(req.params.serverId);
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 200) : '';
+    if (!text) {
+      res.status(400).json({ error: 'Tin nhắn không được để trống.' });
+      return;
+    }
+    const rawId = typeof req.body?.id === 'string' ? req.body.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80) : '';
+    const rawSenderId = typeof req.body?.senderId === 'string' ? req.body.senderId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80) : '';
+    const senderName =
+      typeof req.body?.senderName === 'string' && req.body.senderName.trim()
+        ? req.body.senderName.trim().slice(0, 42)
+        : 'Khách Vãng Lai';
+    const rawTheme = typeof req.body?.nameTheme === 'string' ? req.body.nameTheme : 'default';
+    const nameTheme = VALID_CHAT_THEMES.has(rawTheme) ? rawTheme : 'default';
+    const createdAtMs =
+      typeof req.body?.createdAtMs === 'number' && Number.isFinite(req.body.createdAtMs) && req.body.createdAtMs > 0
+        ? Math.floor(req.body.createdAtMs)
+        : Date.now();
+
+    const msg: ServerTempleChatMessage = {
+      id: rawId || `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      senderId: rawSenderId || 'guest',
+      senderName,
+      nameTheme,
+      text,
+      createdAtMs,
+    };
+
+    const existing = templeChatByServer.get(serverId) || [];
+    const next = [...existing, msg].slice(-TEMPLE_CHAT_MAX_MESSAGES);
+    templeChatByServer.set(serverId, next);
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      serverId,
+      message: msg,
+      messages: next,
+    });
   });
 
   app.get('/api/temple/mai-prayers', (_req: Request, res: Response) => {
@@ -1998,8 +2193,63 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    const disableHmr = process.env.DISABLE_HMR === 'true';
+    if (disableHmr) {
+      app.get('/@vite/client', (_req: Request, res: Response) => {
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.send(`
+const sheetsMap = new Map();
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  }
+  style.textContent = content;
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    style.remove();
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    invalidate() {},
+    decline() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(url, queryToInject) {
+  if (!url || (url[0] !== '.' && url[0] !== '/')) return url;
+  const hashIdx = url.indexOf('#');
+  const hash = hashIdx >= 0 ? url.slice(hashIdx) : '';
+  const withoutHash = hashIdx >= 0 ? url.slice(0, hashIdx) : url;
+  const qIdx = withoutHash.indexOf('?');
+  const pathname = qIdx >= 0 ? withoutHash.slice(0, qIdx) : withoutHash;
+  const search = qIdx >= 0 ? withoutHash.slice(qIdx + 1) : '';
+  return pathname + '?' + queryToInject + (search ? '&' + search : '') + hash;
+}
+export class ErrorOverlay extends HTMLElement {}
+`);
+      });
+    }
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: disableHmr
+        ? { middlewareMode: true, hmr: false, ws: false, watch: null }
+        : { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);

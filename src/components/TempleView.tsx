@@ -7,12 +7,17 @@ import {
   ChevronDown,
   Coins,
   Copy,
+  Crosshair,
+  Droplets,
   Flame,
   Flower,
   Lock,
   LogIn,
   Music,
   ScrollText,
+  ShieldBan,
+  ShieldCheck,
+  Sparkles,
   Users,
   Volume2,
   VolumeX,
@@ -33,15 +38,22 @@ import {
   MERIT_BANK_INFO,
   saveTempleState,
   TEMPLE_ASSETS,
+  TEMPLE_CHANT_PENALTY,
   TEMPLE_CHANTS,
+  TEMPLE_COMBAT_SKILLS,
   TEMPLE_POINTS,
   TEMPLE_RANKS,
+  TEMPLE_RECONCILE_SHIELD_MS,
+  TEMPLE_RECONCILE_SHIELD_VALUE,
+  TEMPLE_SANSKRIT_CHANTS,
   TEMPLE_SEATS,
   TEMPLE_SERVERS,
   TEMPLE_SERVER_CAPACITY,
+  TEMPLE_SPLASH_PENALTY,
   TEMPLE_STAGE_HEIGHT,
   TEMPLE_STAGE_WIDTH,
   type RankAuraTheme,
+  type TempleCombatSkillId,
   type TempleProgressState,
   type TempleRankDefinition,
   type TempleSeat,
@@ -64,6 +76,7 @@ import {
   changeTempleSeat,
   countOccupantsByServer,
   fetchMemberTempleProgress,
+  fetchTempleSkillState,
   getCachedPublicIp,
   getOrCreateTempleClientId,
   getSavedTempleSeatId,
@@ -74,19 +87,31 @@ import {
   pickAvailableSeatForVisitor,
   pickAvailableServerAndSeat,
   publishTempleAction,
+  publishTempleSkillEvent,
   sanitizeTempleAction,
   saveMemberTempleProgress,
   saveMemberTempleProgressKeepalive,
   subscribeFirestoreTemplePresence,
+  subscribeFirestoreTempleSkills,
   switchTempleServer,
   TEMPLE_PRESENCE_TTL_MS,
   type TempleOccupant,
   type TemplePresenceAction,
+  type TempleServerPeaceSeal,
+  type TempleSkillEvent,
 } from '../services/templeSyncService';
+import { playTempleSkillSfx } from '../utils/templeSkillAudio';
+import { TempleChatBox } from './TempleChatBox';
+
+const SPECIAL_MERIT_GRANT_EMAIL = 'nmhuy.pharma@gmail.com';
+const SPECIAL_MERIT_GRANT_TARGET = 10_000;
+const SPECIAL_MERIT_GRANT_FLAG = 'd25b_temple_grant_nmhuy_10000_v1';
 
 interface TempleViewProps {
   memberName?: string | null;
   memberUid?: string | null;
+  memberEmail?: string | null;
+  memberEmailVerified?: boolean;
   isSignedIn?: boolean;
   onOpenMemberModal?: () => void;
 }
@@ -132,7 +157,16 @@ interface DevoteeVisualState {
   xamStep: number;
   aura: boolean;
   onCenserMat: boolean;
+  pourDir?: 'left' | 'right';
   label?: string;
+}
+
+interface SkillTargetCandidate {
+  clientId: string;
+  name: string;
+  x: number;
+  y: number;
+  isCompanion: boolean;
 }
 
 function getPerspectiveScale(y: number): number {
@@ -286,6 +320,8 @@ function RankUpLightAura({ theme }: { theme: RankAuraTheme }) {
 export function TempleView({
   memberName,
   memberUid,
+  memberEmail,
+  memberEmailVerified = false,
   isSignedIn = false,
   onOpenMemberModal,
 }: TempleViewProps) {
@@ -308,6 +344,28 @@ export function TempleView({
   const serverMenuRef = useRef<HTMLDivElement | null>(null);
   const [clientIp, setClientIp] = useState<string>(() => getCachedPublicIp() || 'Đang dò IP...');
   const [occupants, setOccupants] = useState<TempleOccupant[]>([]);
+  const [syncTransportMode, setSyncTransportMode] = useState<
+    'pending' | 'firestore' | 'server' | 'offline'
+  >('pending');
+
+  const [pendingCombatSkill, setPendingCombatSkill] = useState<TempleCombatSkillId | null>(null);
+  const [wetUntilByTarget, setWetUntilByTarget] = useState<Record<string, number>>({});
+  const [splashBurstByTarget, setSplashBurstByTarget] = useState<Record<string, number>>({});
+  const [stunUntilByTarget, setStunUntilByTarget] = useState<Record<string, number>>({});
+  const [chantBubbleByCaster, setChantBubbleByCaster] = useState<
+    Record<string, { text: string; key: string }>
+  >({});
+  const [chantPulseByTarget, setChantPulseByTarget] = useState<Record<string, number>>({});
+  const [reconcileWaveActive, setReconcileWaveActive] = useState<{
+    casterName: string;
+    key: string;
+  } | null>(null);
+  const [serverPeaceSeals, setServerPeaceSeals] = useState<TempleServerPeaceSeal[]>([]);
+  const [consumedShieldKeys, setConsumedShieldKeys] = useState<string[]>([]);
+  const [shieldBlockBurstByTarget, setShieldBlockBurstByTarget] = useState<
+    Record<string, { blocked: number; until: number }>
+  >({});
+  const [skillClockNow, setSkillClockNow] = useState<number>(() => Date.now());
 
   const [devotee, setDevotee] = useState<DevoteeVisualState>({
     x: initialSeat.x,
@@ -388,10 +446,17 @@ export function TempleView({
   const isHydratingRemoteRef = useRef<boolean>(false);
   const dirtySyncUidRef = useRef<string | null>(null);
   const progressRef = useRef<TempleProgressState>(progress);
+  const processedSkillEventsRef = useRef<Set<string>>(new Set());
+  const optimisticSealRef = useRef<TempleServerPeaceSeal | null>(null);
+  const consumedShieldKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     progressRef.current = progress;
   }, [progress]);
+
+  useEffect(() => {
+    currentServerIdRef.current = currentServerId;
+  }, [currentServerId]);
 
   useEffect(() => {
     currentSeatIdRef.current = currentSeatId;
@@ -444,17 +509,51 @@ export function TempleView({
 
       const currentLocal = progressRef.current;
       let resolvedPoints = currentLocal.meritPoints;
+      let nextState: TempleProgressState = currentLocal;
+      let shouldPersistRemote = false;
+
       if (remote) {
         const sameUser = !prevUid || prevUid === cleanUid;
         const merged = mergeTempleProgress(remote, currentLocal, sameUser);
         resolvedPoints = merged.meritPoints;
-        setProgress(merged);
-        saveTempleState(merged);
-        if (sameUser && JSON.stringify(merged) !== JSON.stringify(remote)) {
-          void saveMemberTempleProgress(cleanUid, merged);
-        }
+        nextState = merged;
+        shouldPersistRemote = sameUser && JSON.stringify(merged) !== JSON.stringify(remote);
       } else {
-        void saveMemberTempleProgress(cleanUid, currentLocal);
+        shouldPersistRemote = true;
+      }
+
+      // One-time merit grant requested by app admin for verified nmhuy.pharma@gmail.com
+      const normalizedEmail = (memberEmail || '').trim().toLowerCase();
+      if (normalizedEmail === SPECIAL_MERIT_GRANT_EMAIL && memberEmailVerified) {
+        let alreadyGranted = false;
+        try {
+          alreadyGranted = localStorage.getItem(SPECIAL_MERIT_GRANT_FLAG) === '1';
+        } catch {
+          alreadyGranted = false;
+        }
+        if (!alreadyGranted) {
+          if (nextState.meritPoints < SPECIAL_MERIT_GRANT_TARGET) {
+            nextState = {
+              ...nextState,
+              meritPoints: SPECIAL_MERIT_GRANT_TARGET,
+            };
+            resolvedPoints = SPECIAL_MERIT_GRANT_TARGET;
+            shouldPersistRemote = true;
+          }
+          try {
+            localStorage.setItem(SPECIAL_MERIT_GRANT_FLAG, '1');
+          } catch {
+            // ignore storage errors
+          }
+        }
+      }
+
+      if (remote || resolvedPoints !== currentLocal.meritPoints) {
+        setProgress(nextState);
+        saveTempleState(nextState);
+      }
+      if (shouldPersistRemote) {
+        void saveMemberTempleProgress(cleanUid, nextState);
       }
 
       const hydratedRank = getTempleRank(resolvedPoints, true);
@@ -467,7 +566,7 @@ export function TempleView({
     return () => {
       active = false;
     };
-  }, [isSignedIn, memberUid]);
+  }, [isSignedIn, memberUid, memberEmail, memberEmailVerified]);
 
   useEffect(() => {
     saveTempleState(progress);
@@ -644,6 +743,7 @@ export function TempleView({
     void (async () => {
       const mode = await syncPresence();
       if (!active || !mountedRef.current) return;
+      setSyncTransportMode(mode);
 
       if (mode === 'firestore') {
         unsubscribeFirestore = await subscribeFirestoreTemplePresence((liveList) => {
@@ -976,15 +1076,23 @@ export function TempleView({
 
   // Stand up & walk smoothly (NO lotus under feet when standing/walking)
   const walkDevotee = useCallback(
-    async (toX: number, toY: number, direction: 'up' | 'down', steps = 9) => {
+    async (
+      toX: number,
+      toY: number,
+      direction: 'up' | 'down',
+      steps = 9,
+      movePose: ChibiPose = 'walk',
+      pourDir?: 'left' | 'right'
+    ) => {
       const startX: number = devoteePosRef.current.x;
       const startY: number = devoteePosRef.current.y;
 
       setDevotee((prev) => ({
         ...prev,
-        pose: 'stand',
+        pose: movePose === 'bucketCarry' ? 'bucketCarry' : 'stand',
         facing: direction,
         onCenserMat: false,
+        pourDir: pourDir ?? prev.pourDir,
       }));
       await sleep(100);
 
@@ -998,10 +1106,11 @@ export function TempleView({
           ...prev,
           x: nextX,
           y: nextY,
-          pose: 'walk',
+          pose: movePose,
           facing: direction,
           walkStep: i,
           onCenserMat: false,
+          pourDir: pourDir ?? prev.pourDir,
         }));
         await sleep(80);
       }
@@ -1128,6 +1237,7 @@ export function TempleView({
   // Switch between Chính Điện (Kênh 1) and backup servers (Kênh 2–5)
   const handleSwitchServer = async (targetServer: TempleServerInfo) => {
     setIsServerMenuOpen(false);
+    setPendingCombatSkill(null);
     if (isBusy || isSwitchingServer || targetServer.id === currentServerId) return;
 
     setIsSwitchingServer(true);
@@ -1161,6 +1271,7 @@ export function TempleView({
       setCurrentSeatId(nextSeat.id);
       currentSeatIdRef.current = nextSeat.id;
       devoteePosRef.current = { x: nextSeat.x, y: nextSeat.y };
+      setReconcileWaveActive(null);
       setDevotee({
         x: nextSeat.x,
         y: nextSeat.y,
@@ -1179,8 +1290,13 @@ export function TempleView({
 
   // Action 1: Lạy Phật (3 lạy) — walks up to censer WITHOUT lotus underneath!
   const handleBowBuddha = async () => {
+    if (actionsBlockedReason) {
+      showToast(actionsBlockedReason);
+      return;
+    }
     if (isBusy) return;
     setIsBusy(true);
+    setPendingCombatSkill(null);
     broadcastAction('bow');
     const seat = getSeatById(currentSeatIdRef.current);
     try {
@@ -1227,8 +1343,13 @@ export function TempleView({
 
   // Action 2: Dâng hương (Đứng cầm nhang, không có đoá sen)
   const handleOfferIncense = async () => {
+    if (actionsBlockedReason) {
+      showToast(actionsBlockedReason);
+      return;
+    }
     if (isBusy) return;
     setIsBusy(true);
+    setPendingCombatSkill(null);
     broadcastAction('incense');
     const seat = getSeatById(currentSeatIdRef.current);
     try {
@@ -1290,8 +1411,13 @@ export function TempleView({
 
   // Action 3: Dâng sen
   const handleOfferLotus = async () => {
+    if (actionsBlockedReason) {
+      showToast(actionsBlockedReason);
+      return;
+    }
     if (isBusy) return;
     setIsBusy(true);
+    setPendingCombatSkill(null);
     broadcastAction('lotus');
     const seat = getSeatById(currentSeatIdRef.current);
     try {
@@ -1341,8 +1467,13 @@ export function TempleView({
 
   // Action 4: Đại lễ cầu an — locked below Sa-di rank (level >= 6)
   const handleGrandCeremony = async () => {
+    if (actionsBlockedReason) {
+      showToast(actionsBlockedReason);
+      return;
+    }
     if (isBusy || !canGrandCeremony) return;
     setIsBusy(true);
+    setPendingCombatSkill(null);
     broadcastAction('ceremony');
     const seat = getSeatById(currentSeatIdRef.current);
     try {
@@ -1398,6 +1529,10 @@ export function TempleView({
 
   // Utility: Gõ mõ tịnh tâm
   const handleTapMo = () => {
+    if (actionsBlockedReason) {
+      showToast(actionsBlockedReason);
+      return;
+    }
     playSfx('mo', 0.7);
     if (!isBusy) {
       broadcastAction('tapMo');
@@ -1429,6 +1564,10 @@ export function TempleView({
 
   // Utility: Nghe Thời Kinh
   const handlePlayChant = () => {
+    if (actionsBlockedReason) {
+      showToast(actionsBlockedReason);
+      return;
+    }
     const nextVerse =
       TEMPLE_CHANTS[Math.floor(Math.random() * TEMPLE_CHANTS.length)];
     setChantText(nextVerse);
@@ -1453,6 +1592,10 @@ export function TempleView({
 
   // Animate temple character holding & shaking Kinh Dịch cylinder when Fortune Modal shakes
   const handleFortuneShakeStart = useCallback(() => {
+    if (actionsBlockedReasonRef.current) {
+      showToast(actionsBlockedReasonRef.current);
+      return;
+    }
     let step = 0;
     broadcastAction('xam');
     setDevotee((prev) => ({
@@ -1478,7 +1621,7 @@ export function TempleView({
       }));
     }, 180);
     intervalsRef.current.push(timer);
-  }, [broadcastAction, playSfx]);
+  }, [broadcastAction, playSfx, showToast]);
 
   const handleFortuneDrawn = useCallback(
     (hex: IChingHexagram) => {
@@ -1620,6 +1763,991 @@ export function TempleView({
     () => sameServerOccupants.filter((o) => o.clientId !== clientId),
     [sameServerOccupants, clientId]
   );
+
+  // Active combat status derivations (wet, stunned, Hoà Giải peace seal)
+  const activePeaceSeal = useMemo(() => {
+    const now = skillClockNow;
+    const fromState = serverPeaceSeals.find(
+      (s) => s.serverId === currentServerId && now - s.activatedAtMs < s.durationMs
+    );
+    if (fromState) return fromState;
+    const opt = optimisticSealRef.current;
+    if (opt && opt.serverId === currentServerId && now - opt.activatedAtMs < opt.durationMs) {
+      return opt;
+    }
+    return null;
+  }, [serverPeaceSeals, currentServerId, skillClockNow]);
+
+  // Post-Hoà Giải 10-second 5 Công Đức protective shield derived from completed seals
+  const activeShieldByCaster = useMemo(() => {
+    const now = skillClockNow;
+    const consumedSet = new Set(consumedShieldKeys);
+    const map: Record<
+      string,
+      { key: string; casterName: string; remainingSec: number; value: number }
+    > = {};
+    const candidates: TempleServerPeaceSeal[] = [...serverPeaceSeals];
+    const opt = optimisticSealRef.current;
+    if (
+      opt &&
+      !candidates.some(
+        (s) =>
+          s.serverId === opt.serverId &&
+          s.casterClientId === opt.casterClientId &&
+          s.activatedAtMs === opt.activatedAtMs
+      )
+    ) {
+      candidates.push(opt);
+    }
+    for (const s of candidates) {
+      if (s.serverId !== currentServerId) continue;
+      const shieldStart = s.activatedAtMs + s.durationMs;
+      const shieldEnd = shieldStart + TEMPLE_RECONCILE_SHIELD_MS;
+      if (now < shieldStart || now >= shieldEnd) continue;
+      const key = `${s.serverId}:${s.casterClientId}:${s.activatedAtMs}`;
+      if (consumedSet.has(key)) continue;
+      const remainingSec = Math.ceil((shieldEnd - now) / 1000);
+      const prev = map[s.casterClientId];
+      if (!prev || remainingSec > prev.remainingSec) {
+        map[s.casterClientId] = {
+          key,
+          casterName: s.casterName,
+          remainingSec,
+          value: TEMPLE_RECONCILE_SHIELD_VALUE,
+        };
+      }
+    }
+    return map;
+  }, [serverPeaceSeals, currentServerId, skillClockNow, consumedShieldKeys]);
+
+  const activeShieldByCasterRef = useRef(activeShieldByCaster);
+  activeShieldByCasterRef.current = activeShieldByCaster;
+
+  const localShield = activeShieldByCaster[clientId] || null;
+  const primaryActiveShield = useMemo(() => {
+    if (localShield) return { casterClientId: clientId, ...localShield };
+    const entries = Object.entries(activeShieldByCaster);
+    if (entries.length === 0) return null;
+    entries.sort((a, b) => b[1].remainingSec - a[1].remainingSec);
+    return { casterClientId: entries[0][0], ...entries[0][1] };
+  }, [activeShieldByCaster, clientId, localShield]);
+
+  const localStunRemainingSec = useMemo(() => {
+    const until = stunUntilByTarget[clientId] || 0;
+    return until > skillClockNow ? Math.ceil((until - skillClockNow) / 1000) : 0;
+  }, [stunUntilByTarget, clientId, skillClockNow]);
+
+  const localWetRemainingSec = useMemo(() => {
+    const until = wetUntilByTarget[clientId] || 0;
+    return until > skillClockNow ? Math.ceil((until - skillClockNow) / 1000) : 0;
+  }, [wetUntilByTarget, clientId, skillClockNow]);
+
+  const sealRemainingSec = useMemo(() => {
+    if (!activePeaceSeal) return 0;
+    const rem = activePeaceSeal.activatedAtMs + activePeaceSeal.durationMs - skillClockNow;
+    return rem > 0 ? Math.ceil(rem / 1000) : 0;
+  }, [activePeaceSeal, skillClockNow]);
+
+  const isLockedByReconcile = Boolean(
+    activePeaceSeal && sealRemainingSec > 0 && activePeaceSeal.casterClientId !== clientId
+  );
+
+  const isStunnedLocal = localStunRemainingSec > 0;
+
+  const actionsBlockedReason = useMemo(() => {
+    if (isStunnedLocal) {
+      return `💫 Bạn đang bị choáng bởi chú Kim Cô (còn ${localStunRemainingSec}s) — chưa thể hành động.`;
+    }
+    if (isLockedByReconcile && activePeaceSeal) {
+      return `🕊️ ${activePeaceSeal.casterName} đang phát động Hoà Giải (còn ${sealRemainingSec}s) — tạm khoá mọi kĩ năng & nghi lễ.`;
+    }
+    return null;
+  }, [isStunnedLocal, localStunRemainingSec, isLockedByReconcile, activePeaceSeal, sealRemainingSec]);
+
+  const actionsBlockedReasonRef = useRef<string | null>(null);
+  actionsBlockedReasonRef.current = actionsBlockedReason;
+
+  // Target candidates: all other online visitors in current server + sanctuary companions (for solo testing)
+  const skillTargetCandidates = useMemo<SkillTargetCandidate[]>(() => {
+    const remoteTargets: SkillTargetCandidate[] = otherOccupants.map((occ) => {
+      const seat = getSeatById(occ.seatId);
+      const vis = remoteVisuals[occ.clientId];
+      return {
+        clientId: occ.clientId,
+        name: occ.displayName,
+        x: vis?.x ?? seat.x,
+        y: vis?.y ?? seat.y,
+        isCompanion: false,
+      };
+    });
+    const companionTargets: SkillTargetCandidate[] = AMBIENT_COMPANIONS.map((c) => ({
+      clientId: c.id,
+      name: c.label,
+      x: c.x,
+      y: c.y,
+      isCompanion: true,
+    }));
+    return [...remoteTargets, ...companionTargets];
+  }, [otherOccupants, remoteVisuals]);
+
+  const skillTargetCandidatesRef = useRef<SkillTargetCandidate[]>(skillTargetCandidates);
+  skillTargetCandidatesRef.current = skillTargetCandidates;
+
+  const otherOccupantsRef = useRef<TempleOccupant[]>(otherOccupants);
+  otherOccupantsRef.current = otherOccupants;
+
+  // 1-second ticker only while any combat timer / effect / post-seal shield is active
+  useEffect(() => {
+    const now = Date.now();
+    const hasAnyTimer =
+      Object.values(wetUntilByTarget).some((t) => t > now) ||
+      Object.values(stunUntilByTarget).some((t) => t > now) ||
+      Object.values(splashBurstByTarget).some((t) => t > now) ||
+      Object.values(chantPulseByTarget).some((t) => t > now) ||
+      Object.values(shieldBlockBurstByTarget).some((b) => b.until > now) ||
+      serverPeaceSeals.some(
+        (s) => now - s.activatedAtMs < s.durationMs + TEMPLE_RECONCILE_SHIELD_MS
+      ) ||
+      Boolean(
+        optimisticSealRef.current &&
+          now - optimisticSealRef.current.activatedAtMs <
+            optimisticSealRef.current.durationMs + TEMPLE_RECONCILE_SHIELD_MS
+      );
+
+    if (!hasAnyTimer) return;
+    setSkillClockNow(now);
+    const id = window.setInterval(() => {
+      const tick = Date.now();
+      setSkillClockNow(tick);
+      setWetUntilByTarget((prev) => {
+        let changed = false;
+        const next: Record<string, number> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (v > tick) next[k] = v;
+          else changed = true;
+        }
+        return changed ? next : prev;
+      });
+      setStunUntilByTarget((prev) => {
+        let changed = false;
+        const next: Record<string, number> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (v > tick) next[k] = v;
+          else changed = true;
+        }
+        return changed ? next : prev;
+      });
+      setShieldBlockBurstByTarget((prev) => {
+        let changed = false;
+        const next: Record<string, { blocked: number; until: number }> = {};
+        for (const [k, v] of Object.entries(prev)) {
+          if (v.until > tick) next[k] = v;
+          else changed = true;
+        }
+        return changed ? next : prev;
+      });
+      setServerPeaceSeals((prev) => {
+        const filtered = prev.filter(
+          (s) => tick - s.activatedAtMs < s.durationMs + TEMPLE_RECONCILE_SHIELD_MS
+        );
+        return filtered.length === prev.length ? prev : filtered;
+      });
+      if (
+        optimisticSealRef.current &&
+        tick - optimisticSealRef.current.activatedAtMs >=
+          optimisticSealRef.current.durationMs + TEMPLE_RECONCILE_SHIELD_MS
+      ) {
+        optimisticSealRef.current = null;
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [
+    wetUntilByTarget,
+    stunUntilByTarget,
+    splashBurstByTarget,
+    chantPulseByTarget,
+    shieldBlockBurstByTarget,
+    serverPeaceSeals,
+  ]);
+
+  // Helper to resolve target position & name for local or remote animations
+  const resolveTargetInfo = useCallback(
+    (targetId: string, fallbackName?: string): SkillTargetCandidate | null => {
+      if (targetId === clientId) {
+        return {
+          clientId,
+          name: effectiveDharmaName,
+          x: devoteePosRef.current.x,
+          y: devoteePosRef.current.y,
+          isCompanion: false,
+        };
+      }
+      const found = skillTargetCandidatesRef.current.find((t) => t.clientId === targetId);
+      if (found) return found;
+      const comp = AMBIENT_COMPANIONS.find((c) => c.id === targetId);
+      if (comp) {
+        return { clientId: comp.id, name: comp.label, x: comp.x, y: comp.y, isCompanion: true };
+      }
+      if (fallbackName) {
+        return {
+          clientId: targetId,
+          name: fallbackName,
+          x: TEMPLE_POINTS.bow.x,
+          y: TEMPLE_POINTS.bow.y,
+          isCompanion: false,
+        };
+      }
+      return null;
+    },
+    [clientId, effectiveDharmaName]
+  );
+
+  const triggerSplashEffectsOnTarget = useCallback(
+    (targetId: string, durationMs: number, eventCreatedAtMs = Date.now()) => {
+      const burstUntil = Date.now() + 950;
+      const wetUntil = eventCreatedAtMs + durationMs;
+      setSplashBurstByTarget((prev) => ({ ...prev, [targetId]: burstUntil }));
+      setWetUntilByTarget((prev) => ({ ...prev, [targetId]: wetUntil }));
+      setSkillClockNow(Date.now());
+      registerTimeout(() => {
+        if (!mountedRef.current) return;
+        setSplashBurstByTarget((prev) => {
+          if (prev[targetId] !== burstUntil) return prev;
+          const next = { ...prev };
+          delete next[targetId];
+          return next;
+        });
+      }, 980);
+    },
+    [registerTimeout]
+  );
+
+  const triggerStunEffectsOnTarget = useCallback(
+    (targetId: string, durationMs: number, eventCreatedAtMs = Date.now()) => {
+      const stunUntil = eventCreatedAtMs + durationMs;
+      const pulseUntil = Date.now() + 2600;
+      setStunUntilByTarget((prev) => ({ ...prev, [targetId]: stunUntil }));
+      setChantPulseByTarget((prev) => ({ ...prev, [targetId]: pulseUntil }));
+      setSkillClockNow(Date.now());
+      if (targetId === clientId) {
+        setPendingCombatSkill(null);
+      }
+      registerTimeout(() => {
+        if (!mountedRef.current) return;
+        setChantPulseByTarget((prev) => {
+          if (prev[targetId] !== pulseUntil) return prev;
+          const next = { ...prev };
+          delete next[targetId];
+          return next;
+        });
+      }, 2700);
+    },
+    [clientId, registerTimeout]
+  );
+
+  const showCasterChantBubble = useCallback(
+    (casterId: string, text: string, key: string) => {
+      setChantBubbleByCaster((prev) => ({ ...prev, [casterId]: { text, key } }));
+      registerTimeout(() => {
+        if (!mountedRef.current) return;
+        setChantBubbleByCaster((prev) => {
+          if (prev[casterId]?.key !== key) return prev;
+          const next = { ...prev };
+          delete next[casterId];
+          return next;
+        });
+      }, 3450);
+    },
+    [registerTimeout]
+  );
+
+  const triggerReconcileWave = useCallback(
+    (casterName: string, key: string) => {
+      setReconcileWaveActive({ casterName, key });
+      registerTimeout(() => {
+        if (!mountedRef.current) return;
+        setReconcileWaveActive((curr) => (curr?.key === key ? null : curr));
+      }, 2500);
+    },
+    [registerTimeout]
+  );
+
+  // Checks if target has an active post-Hoà Giải 5 CĐ protective shield, consumes it once,
+  // plays parry burst/SFX, and deducts remaining Công Đức when the local player is the target.
+  const applyIncomingMeritHit = useCallback(
+    (targetId: string, rawPenalty: number): { blocked: number; netLoss: number } => {
+      const shield = activeShieldByCasterRef.current[targetId];
+      let blocked = 0;
+      if (shield && !consumedShieldKeysRef.current.has(shield.key)) {
+        consumedShieldKeysRef.current.add(shield.key);
+        setConsumedShieldKeys((prev) =>
+          prev.includes(shield.key) ? prev : [...prev, shield.key]
+        );
+        blocked = Math.min(shield.value, rawPenalty);
+        const until = Date.now() + 1150;
+        setShieldBlockBurstByTarget((prev) => ({
+          ...prev,
+          [targetId]: { blocked, until },
+        }));
+        setSkillClockNow(Date.now());
+        playTempleSkillSfx('shieldBlock', sfxEnabled);
+        registerTimeout(() => {
+          if (!mountedRef.current) return;
+          setShieldBlockBurstByTarget((prev) => {
+            if (prev[targetId]?.until !== until) return prev;
+            const next = { ...prev };
+            delete next[targetId];
+            return next;
+          });
+        }, 1200);
+      }
+
+      const netLoss = Math.max(0, rawPenalty - blocked);
+      if (targetId === clientId && netLoss > 0) {
+        setProgress((prev) => ({
+          ...prev,
+          meritPoints: Math.max(0, prev.meritPoints - netLoss),
+        }));
+      }
+      return { blocked, netLoss };
+    },
+    [clientId, registerTimeout, sfxEnabled]
+  );
+
+  // Remote combat skill animation runner triggered by Firestore/Express skill events
+  const playIncomingRemoteSkill = useCallback(
+    (ev: TempleSkillEvent) => {
+      if (ev.casterClientId === clientId) return;
+      if (ev.serverId !== currentServerIdRef.current) return;
+      const now = Date.now();
+      if (now - ev.createdAtMs > ev.durationMs + 4000) return;
+
+      const patchRem = (
+        cid: string,
+        updater: (curr: DevoteeVisualState) => DevoteeVisualState
+      ) => {
+        setRemoteVisuals((prev) => {
+          const base =
+            prev[cid] ||
+            ({
+              x: remoteVisualPosRef.current[cid]?.x ?? TEMPLE_SEATS[0].x,
+              y: remoteVisualPosRef.current[cid]?.y ?? TEMPLE_SEATS[0].y,
+              pose: 'sit',
+              facing: 'up',
+              walkStep: 0,
+              xamStep: 0,
+              aura: false,
+              onCenserMat: false,
+            } satisfies DevoteeVisualState);
+          return { ...prev, [cid]: updater(base) };
+        });
+      };
+
+      const walkRem = async (
+        cid: string,
+        token: number,
+        toX: number,
+        toY: number,
+        direction: 'up' | 'down',
+        steps: number,
+        movePose: ChibiPose,
+        pourDir?: 'left' | 'right'
+      ) => {
+        const start = remoteVisualPosRef.current[cid] || { x: toX, y: toY };
+        patchRem(cid, (curr) => ({
+          ...curr,
+          pose: movePose === 'bucketCarry' ? 'bucketCarry' : 'stand',
+          facing: direction,
+          onCenserMat: false,
+          pourDir: pourDir ?? curr.pourDir,
+        }));
+        await sleep(90);
+        for (let i = 1; i <= steps; i += 1) {
+          if (!mountedRef.current || remotePrevStateRef.current[cid]?.token !== token) return;
+          const t = i / steps;
+          const nx = start.x + (toX - start.x) * t;
+          const ny = start.y + (toY - start.y) * t;
+          remoteVisualPosRef.current[cid] = { x: nx, y: ny };
+          patchRem(cid, (curr) => ({
+            ...curr,
+            x: nx,
+            y: ny,
+            pose: movePose,
+            facing: direction,
+            walkStep: i,
+            onCenserMat: false,
+            pourDir: pourDir ?? curr.pourDir,
+          }));
+          await sleep(75);
+        }
+        if (mountedRef.current && remotePrevStateRef.current[cid]?.token === token) {
+          remoteVisualPosRef.current[cid] = { x: toX, y: toY };
+        }
+      };
+
+      const entry = remotePrevStateRef.current[ev.casterClientId];
+      const homeSeatId =
+        entry?.seatId ||
+        otherOccupantsRef.current.find((o) => o.clientId === ev.casterClientId)?.seatId ||
+        DEFAULT_HOME_SEAT_ID;
+      const homeSeat = getSeatById(homeSeatId);
+
+      if (ev.skill === 'reconcile') {
+        playTempleSkillSfx('reconcile', sfxEnabled);
+        triggerReconcileWave(ev.casterName, ev.eventId);
+        launchPetals(20);
+        setPendingCombatSkill(null);
+        showToast(
+          `🕊️ ${ev.casterName} đã phát động Hoà Giải — tạm khoá mọi kĩ năng & nghi lễ trong 30 giây (sau đó nhận giáp 5 CĐ trong 10s)!`,
+          4800
+        );
+        if (entry) {
+          entry.token += 1;
+          const token = entry.token;
+          void (async () => {
+            patchRem(ev.casterClientId, (curr) => ({
+              ...curr,
+              pose: 'reconcile',
+              facing: 'down',
+              aura: true,
+              onCenserMat: false,
+            }));
+            await sleep(2600);
+            if (!mountedRef.current || remotePrevStateRef.current[ev.casterClientId]?.token !== token) {
+              return;
+            }
+            patchRem(ev.casterClientId, (curr) => ({
+              ...curr,
+              x: homeSeat.x,
+              y: homeSeat.y,
+              pose: 'sit',
+              facing: 'up',
+              aura: false,
+              onCenserMat: false,
+            }));
+          })();
+        }
+        return;
+      }
+
+      if (ev.skill === 'splash') {
+        const target = resolveTargetInfo(ev.targetClientId, ev.targetName);
+        if (!target) return;
+        const startX = remoteVisualPosRef.current[ev.casterClientId]?.x ?? homeSeat.x;
+        const pourDir: 'left' | 'right' = startX <= target.x ? 'right' : 'left';
+        const standX = Math.max(130, Math.min(950, target.x + (pourDir === 'right' ? -52 : 52)));
+        const standY = Math.max(850, Math.min(1320, target.y + 14));
+
+        const showSplashOutcomeToast = (blocked: number, netLoss: number) => {
+          if (ev.targetClientId === clientId) {
+            if (blocked > 0 && netLoss === 0) {
+              showToast(
+                `🛡️ Giáp bảo hộ đã chặn giúp ${blocked} Công Đức từ Tạt nước của ${ev.casterName}!`,
+                4200
+              );
+            } else if (blocked > 0) {
+              showToast(
+                `🛡️ Giáp chặn ${blocked} CĐ · Bị ${ev.casterName} tạt nước (-${netLoss} Công Đức)!`,
+                4200
+              );
+            } else {
+              showToast(
+                `💦 ${ev.casterName} đã tạt cả xô nước lên đầu bạn (-${netLoss} Công Đức)!`,
+                4000
+              );
+            }
+          } else if (blocked > 0) {
+            showToast(
+              `🛡️ Giáp bảo hộ của ${ev.targetName} đã chặn ${blocked} CĐ từ Tạt nước của ${ev.casterName}!`,
+              4000
+            );
+          } else {
+            showToast(
+              `💦 ${ev.casterName} đã tạt xô nước lên ${ev.targetName} (-${netLoss} Công Đức)!`,
+              3600
+            );
+          }
+        };
+
+        if (!entry) {
+          playTempleSkillSfx('splash', sfxEnabled);
+          triggerSplashEffectsOnTarget(ev.targetClientId, ev.durationMs, ev.createdAtMs);
+          const { blocked, netLoss } = applyIncomingMeritHit(
+            ev.targetClientId,
+            TEMPLE_SPLASH_PENALTY
+          );
+          showSplashOutcomeToast(blocked, netLoss);
+          return;
+        }
+
+        entry.token += 1;
+        const token = entry.token;
+        void (async () => {
+          const goDir: 'up' | 'down' =
+            standY < (remoteVisualPosRef.current[ev.casterClientId]?.y ?? homeSeat.y)
+              ? 'up'
+              : 'down';
+          await walkRem(
+            ev.casterClientId,
+            token,
+            standX,
+            standY,
+            goDir,
+            8,
+            'bucketCarry',
+            pourDir
+          );
+          if (!mountedRef.current || remotePrevStateRef.current[ev.casterClientId]?.token !== token) {
+            return;
+          }
+          patchRem(ev.casterClientId, (curr) => ({
+            ...curr,
+            pose: 'bucketPour',
+            facing: 'down',
+            pourDir,
+            aura: false,
+            onCenserMat: true,
+          }));
+          playTempleSkillSfx('splash', sfxEnabled);
+          triggerSplashEffectsOnTarget(ev.targetClientId, ev.durationMs, ev.createdAtMs);
+          const { blocked, netLoss } = applyIncomingMeritHit(
+            ev.targetClientId,
+            TEMPLE_SPLASH_PENALTY
+          );
+          showSplashOutcomeToast(blocked, netLoss);
+          await sleep(850);
+          if (!mountedRef.current || remotePrevStateRef.current[ev.casterClientId]?.token !== token) {
+            return;
+          }
+          const latestSeat = getSeatById(remotePrevStateRef.current[ev.casterClientId]?.seatId || homeSeat.id);
+          await walkRem(
+            ev.casterClientId,
+            token,
+            latestSeat.x,
+            latestSeat.y,
+            latestSeat.y > standY ? 'down' : 'up',
+            8,
+            'walk'
+          );
+          if (!mountedRef.current || remotePrevStateRef.current[ev.casterClientId]?.token !== token) {
+            return;
+          }
+          patchRem(ev.casterClientId, () => ({
+            x: latestSeat.x,
+            y: latestSeat.y,
+            pose: 'sit',
+            facing: 'up',
+            walkStep: 0,
+            xamStep: 0,
+            aura: false,
+            onCenserMat: false,
+          }));
+        })();
+        return;
+      }
+
+      if (ev.skill === 'chant') {
+        const mantra = ev.sanskritText || TEMPLE_SANSKRIT_CHANTS[0];
+        const showChantOutcomeToast = (blocked: number, netLoss: number) => {
+          if (ev.targetClientId === clientId) {
+            if (blocked > 0) {
+              showToast(
+                `🛡️ Giáp bảo hộ chặn ${blocked} CĐ · ${ev.casterName} niệm chú Kim Cô khiến bạn choáng 10s (-${netLoss} Công Đức)!`,
+                4400
+              );
+            } else {
+              showToast(
+                `💫 ${ev.casterName} niệm chú Kim Cô khiến bạn choáng 10 giây (-${netLoss} Công Đức)!`,
+                4200
+              );
+            }
+          } else if (blocked > 0) {
+            showToast(
+              `🛡️ Giáp của ${ev.targetName} chặn ${blocked} CĐ từ Niệm chú của ${ev.casterName} (-${netLoss} CĐ, choáng 10s)!`,
+              4200
+            );
+          } else {
+            showToast(
+              `📿 ${ev.casterName} niệm chú lên ${ev.targetName} (-${netLoss} CĐ, choáng 10s)!`,
+              4000
+            );
+          }
+        };
+
+        if (entry) {
+          entry.token += 1;
+          const token = entry.token;
+          void (async () => {
+            patchRem(ev.casterClientId, (curr) => ({
+              ...curr,
+              pose: 'chant',
+              facing: 'down',
+              aura: true,
+              xamStep: 0,
+              onCenserMat: false,
+            }));
+            showCasterChantBubble(ev.casterClientId, mantra, ev.eventId);
+            playTempleSkillSfx('chant', sfxEnabled);
+            await sleep(420);
+            if (mountedRef.current) {
+              triggerStunEffectsOnTarget(ev.targetClientId, ev.durationMs, ev.createdAtMs);
+              const { blocked, netLoss } = applyIncomingMeritHit(
+                ev.targetClientId,
+                TEMPLE_CHANT_PENALTY
+              );
+              showChantOutcomeToast(blocked, netLoss);
+            }
+            for (let s = 1; s <= 12; s += 1) {
+              if (!mountedRef.current || remotePrevStateRef.current[ev.casterClientId]?.token !== token) {
+                return;
+              }
+              patchRem(ev.casterClientId, (curr) => ({ ...curr, xamStep: s }));
+              await sleep(220);
+            }
+            patchRem(ev.casterClientId, (curr) => ({
+              ...curr,
+              x: homeSeat.x,
+              y: homeSeat.y,
+              pose: 'sit',
+              facing: 'up',
+              aura: false,
+              xamStep: 0,
+              onCenserMat: false,
+            }));
+          })();
+        } else {
+          playTempleSkillSfx('chant', sfxEnabled);
+          triggerStunEffectsOnTarget(ev.targetClientId, ev.durationMs, ev.createdAtMs);
+          const { blocked, netLoss } = applyIncomingMeritHit(
+            ev.targetClientId,
+            TEMPLE_CHANT_PENALTY
+          );
+          showChantOutcomeToast(blocked, netLoss);
+        }
+      }
+    },
+    [
+      applyIncomingMeritHit,
+      clientId,
+      launchPetals,
+      resolveTargetInfo,
+      sfxEnabled,
+      showCasterChantBubble,
+      showToast,
+      sleep,
+      triggerReconcileWave,
+      triggerSplashEffectsOnTarget,
+      triggerStunEffectsOnTarget,
+    ]
+  );
+
+  const playIncomingRemoteSkillRef = useRef(playIncomingRemoteSkill);
+  playIncomingRemoteSkillRef.current = playIncomingRemoteSkill;
+
+  // Real-time subscription to Firestore combat skill events & server peace seals (+ Express polling fallback)
+  useEffect(() => {
+    if (syncTransportMode === 'pending') return;
+    let active = true;
+    let unsubFirestore: (() => void) | null = null;
+    let pollTimer: number | null = null;
+
+    const ingestEvents = (events: TempleSkillEvent[]) => {
+      for (const ev of events) {
+        if (!ev.eventId || processedSkillEventsRef.current.has(ev.eventId)) continue;
+        processedSkillEventsRef.current.add(ev.eventId);
+        if (processedSkillEventsRef.current.size > 200) {
+          const oldest = processedSkillEventsRef.current.values().next().value;
+          if (oldest) processedSkillEventsRef.current.delete(oldest);
+        }
+        playIncomingRemoteSkillRef.current(ev);
+      }
+    };
+
+    const ingestSeals = (seals: TempleServerPeaceSeal[]) => {
+      const now = Date.now();
+      const valid = seals.filter(
+        (s) => now - s.activatedAtMs < s.durationMs + TEMPLE_RECONCILE_SHIELD_MS
+      );
+      setServerPeaceSeals(valid);
+      if (valid.length > 0) setSkillClockNow(now);
+    };
+
+    if (syncTransportMode === 'firestore') {
+      void subscribeFirestoreTempleSkills({
+        onEvents: (evList) => {
+          if (!active || !mountedRef.current) return;
+          ingestEvents(evList);
+        },
+        onSeals: (sealList) => {
+          if (!active || !mountedRef.current) return;
+          ingestSeals(sealList);
+        },
+      }).then((fn) => {
+        if (!active) fn?.();
+        else unsubFirestore = fn;
+      });
+    } else if (syncTransportMode === 'server') {
+      const poll = async () => {
+        const res = await fetchTempleSkillState();
+        if (!active || !mountedRef.current || !res) return;
+        ingestEvents(res.events);
+        ingestSeals(res.seals);
+      };
+      void poll();
+      pollTimer = window.setInterval(() => {
+        void poll();
+      }, 1500);
+    }
+
+    return () => {
+      active = false;
+      unsubFirestore?.();
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+    };
+  }, [syncTransportMode]);
+
+  // Execute one of the 3 combat skills locally + broadcast to all clients in same server
+  const handleExecuteCombatSkill = useCallback(
+    async (skillId: TempleCombatSkillId, target?: SkillTargetCandidate) => {
+      const def = TEMPLE_COMBAT_SKILLS.find((s) => s.id === skillId);
+      if (!def) return;
+
+      if (actionsBlockedReason) {
+        showToast(actionsBlockedReason);
+        setPendingCombatSkill(null);
+        return;
+      }
+      if (isBusy) return;
+      if (progressRef.current.meritPoints < def.cost) {
+        showToast(
+          `Chưa đủ Công Đức để dùng "${def.name}" (cần ${def.cost} Công Đức).`
+        );
+        return;
+      }
+      if (def.requiresTarget && !target) {
+        setPendingCombatSkill(skillId);
+        return;
+      }
+
+      setPendingCombatSkill(null);
+      setIsBusy(true);
+
+      const eventId = `sk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      processedSkillEventsRef.current.add(eventId);
+      const now = Date.now();
+      const homeSeat = getSeatById(currentSeatIdRef.current);
+      const sanskritText =
+        skillId === 'chant'
+          ? TEMPLE_SANSKRIT_CHANTS[Math.floor(Math.random() * TEMPLE_SANSKRIT_CHANTS.length)]
+          : '';
+
+      // Deduct merit cost immediately
+      setProgress((prev) => ({
+        ...prev,
+        meritPoints: Math.max(0, prev.meritPoints - def.cost),
+      }));
+
+      // Broadcast event to other devices (non-blocking)
+      void publishTempleSkillEvent({
+        eventId,
+        casterClientId: clientId,
+        casterName: effectiveDharmaName,
+        serverId: currentServerIdRef.current,
+        skill: skillId,
+        targetClientId: target ? target.clientId : 'all',
+        targetName: target ? target.name : 'Toàn server',
+        sanskritText,
+        durationMs: def.durationMs,
+      }).catch(() => {
+        // Ignore broadcast errors in offline/fallback modes
+      });
+
+      try {
+        if (skillId === 'splash' && target) {
+          const startX = devoteePosRef.current.x;
+          const startY = devoteePosRef.current.y;
+          const pourDir: 'left' | 'right' = startX <= target.x ? 'right' : 'left';
+          const standX = Math.max(130, Math.min(950, target.x + (pourDir === 'right' ? -52 : 52)));
+          const standY = Math.max(850, Math.min(1320, target.y + 14));
+          const goDir: 'up' | 'down' = standY < startY ? 'up' : 'down';
+
+          setDevotee((prev) => ({
+            ...prev,
+            label: `Tạt nước ${target.name}`,
+          }));
+          await walkDevotee(standX, standY, goDir, 8, 'bucketCarry', pourDir);
+          if (!mountedRef.current) return;
+
+          setDevotee((prev) => ({
+            ...prev,
+            pose: 'bucketPour',
+            facing: 'down',
+            pourDir,
+            onCenserMat: true,
+            label: 'Ào... Ướt rồi!',
+          }));
+          playTempleSkillSfx('splash', sfxEnabled);
+          triggerSplashEffectsOnTarget(target.clientId, def.durationMs, now);
+          const splashHit = applyIncomingMeritHit(target.clientId, TEMPLE_SPLASH_PENALTY);
+          showToast(
+            splashHit.blocked > 0
+              ? `🛡️ Giáp bảo hộ của ${target.name} đã chặn ${splashHit.blocked} CĐ từ Tạt nước (-${def.cost} Công Đức)!`
+              : `💦 Đã tạt xô nước lên đầu ${target.name} (mục tiêu -${TEMPLE_SPLASH_PENALTY} CĐ · bạn -${def.cost} CĐ)!`,
+            4000
+          );
+          await sleep(880);
+          if (!mountedRef.current) return;
+
+          const latestSeat = getSeatById(currentSeatIdRef.current);
+          await walkDevotee(
+            latestSeat.x,
+            latestSeat.y,
+            latestSeat.y > standY ? 'down' : 'up',
+            8,
+            'walk'
+          );
+          if (mountedRef.current) {
+            setDevotee({
+              x: latestSeat.x,
+              y: latestSeat.y,
+              pose: 'sit',
+              facing: 'up',
+              walkStep: 0,
+              xamStep: 0,
+              aura: false,
+              onCenserMat: false,
+            });
+          }
+          return;
+        }
+
+        if (skillId === 'chant' && target) {
+          setDevotee((prev) => ({
+            ...prev,
+            pose: 'chant',
+            facing: 'down',
+            aura: true,
+            xamStep: 0,
+            onCenserMat: false,
+            label: `Niệm chú: ${target.name}`,
+          }));
+          showCasterChantBubble(clientId, sanskritText, eventId);
+          playTempleSkillSfx('chant', sfxEnabled);
+          await sleep(420);
+          if (mountedRef.current) {
+            triggerStunEffectsOnTarget(target.clientId, def.durationMs, now);
+            const chantHit = applyIncomingMeritHit(target.clientId, TEMPLE_CHANT_PENALTY);
+            showToast(
+              chantHit.blocked > 0
+                ? `🛡️ Giáp của ${target.name} chặn ${chantHit.blocked} CĐ · bị -${chantHit.netLoss} CĐ & choáng 10s!`
+                : `📿 Đang niệm chú Kim Cô lên ${target.name} (mục tiêu -${TEMPLE_CHANT_PENALTY} CĐ, choáng 10s · bạn -${def.cost} CĐ)!`,
+              4200
+            );
+          }
+          for (let s = 1; s <= 12; s += 1) {
+            if (!mountedRef.current) return;
+            setDevotee((prev) => ({ ...prev, xamStep: s }));
+            await sleep(220);
+          }
+          if (mountedRef.current) {
+            setDevotee({
+              x: homeSeat.x,
+              y: homeSeat.y,
+              pose: 'sit',
+              facing: 'up',
+              walkStep: 0,
+              xamStep: 0,
+              aura: false,
+              onCenserMat: false,
+            });
+          }
+          return;
+        }
+
+        if (skillId === 'reconcile') {
+          const seal: TempleServerPeaceSeal = {
+            serverId: currentServerIdRef.current,
+            casterClientId: clientId,
+            casterName: effectiveDharmaName,
+            durationMs: def.durationMs,
+            activatedAtMs: now,
+          };
+          optimisticSealRef.current = seal;
+          setServerPeaceSeals((prev) => [
+            ...prev.filter((s) => s.serverId !== seal.serverId),
+            seal,
+          ]);
+          setSkillClockNow(now);
+
+          setDevotee((prev) => ({
+            ...prev,
+            pose: 'reconcile',
+            facing: 'down',
+            aura: true,
+            onCenserMat: false,
+            label: 'Hoà Giải Toàn Server',
+          }));
+          playTempleSkillSfx('reconcile', sfxEnabled);
+          triggerReconcileWave(effectiveDharmaName, eventId);
+          launchPetals(24);
+          showToast(
+            `🕊️ Hoà Giải kích hoạt! Khoá toàn server 30s — sau đó bạn nhận Giáp bảo hộ ${TEMPLE_RECONCILE_SHIELD_VALUE} CĐ trong 10s (-${def.cost} CĐ).`,
+            5000
+          );
+          await sleep(2500);
+          if (mountedRef.current) {
+            setDevotee({
+              x: homeSeat.x,
+              y: homeSeat.y,
+              pose: 'sit',
+              facing: 'up',
+              walkStep: 0,
+              xamStep: 0,
+              aura: false,
+              onCenserMat: false,
+            });
+          }
+        }
+      } finally {
+        if (mountedRef.current) setIsBusy(false);
+      }
+    },
+    [
+      actionsBlockedReason,
+      applyIncomingMeritHit,
+      clientId,
+      effectiveDharmaName,
+      isBusy,
+      launchPetals,
+      sfxEnabled,
+      showCasterChantBubble,
+      showToast,
+      sleep,
+      triggerReconcileWave,
+      triggerSplashEffectsOnTarget,
+      triggerStunEffectsOnTarget,
+      walkDevotee,
+    ]
+  );
+
+  const handleSelectCombatSkill = (skillId: TempleCombatSkillId) => {
+    const def = TEMPLE_COMBAT_SKILLS.find((s) => s.id === skillId);
+    if (!def) return;
+    if (actionsBlockedReason) {
+      showToast(actionsBlockedReason);
+      return;
+    }
+    if (isBusy) return;
+    if (progress.meritPoints < def.cost) {
+      showToast(`Chưa đủ Công Đức để dùng "${def.name}" (cần ${def.cost} Công Đức).`);
+      return;
+    }
+    if (def.requiresTarget) {
+      setPendingCombatSkill((prev) => (prev === skillId ? null : skillId));
+    } else {
+      void handleExecuteCombatSkill(skillId);
+    }
+  };
 
   // Drive identical walking & ritual animations for other online visitors in the same server
   useEffect(() => {
@@ -2253,10 +3381,18 @@ export function TempleView({
 
             {/* Unified Y-Depth-Sorted Sanctuary Character Layer (back-to-front perspective: smaller y behind, larger y in front) */}
             <div className="pointer-events-none absolute inset-0 z-[10]">
-              {/* Ambient Temple Companions on Back Sanctuary Cushions */}
+              {/* Ambient Temple Companions on Back Sanctuary Cushions (Also targetable for solo combat skill testing!) */}
               {AMBIENT_COMPANIONS.map((comp) => {
                 const s = getPerspectiveScale(comp.y);
                 const wPct = (92 / TEMPLE_STAGE_WIDTH) * 100 * s * comp.scale;
+                const isCompWet = (wetUntilByTarget[comp.id] || 0) > skillClockNow;
+                const isCompSplash = (splashBurstByTarget[comp.id] || 0) > skillClockNow;
+                const isCompStunned = (stunUntilByTarget[comp.id] || 0) > skillClockNow;
+                const isCompPulse = (chantPulseByTarget[comp.id] || 0) > skillClockNow;
+                const compStunLeft = isCompStunned
+                  ? Math.ceil(((stunUntilByTarget[comp.id] || 0) - skillClockNow) / 1000)
+                  : 0;
+                const compTargetMode = pendingCombatSkill !== null;
                 return (
                   <div
                     key={comp.id}
@@ -2269,7 +3405,42 @@ export function TempleView({
                     }}
                     className="pointer-events-none absolute"
                   >
-                    <div className="absolute -top-4 left-1/2 -translate-x-1/2 z-10 pointer-events-none">
+                    {isCompPulse && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-1/2 top-1/2 w-[140%] aspect-square rounded-full border-2 border-amber-300/85 temple-chant-ring"
+                      />
+                    )}
+                    {compTargetMode && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleExecuteCombatSkill(pendingCombatSkill, {
+                            clientId: comp.id,
+                            name: comp.label,
+                            x: comp.x,
+                            y: comp.y,
+                            isCompanion: true,
+                          })
+                        }
+                        title={`Chọn ${comp.label} làm mục tiêu`}
+                        className="pointer-events-auto group/tgt absolute left-1/2 top-1/2 w-[124%] h-[112%] -translate-x-1/2 -translate-y-1/2 z-30 rounded-full cursor-pointer focus:outline-none"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-1/2 top-1/2 w-full h-full rounded-full border-2 border-dashed border-amber-300 bg-amber-400/12 group-hover/tgt:bg-amber-400/28 temple-target-pulse"
+                        />
+                        <span className="absolute -bottom-3 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
+                          Chọn
+                        </span>
+                      </button>
+                    )}
+                    <div className="absolute -top-4 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-0.5 pointer-events-none">
+                      {isCompStunned && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-500/95 text-slate-950 text-[8px] font-bold whitespace-nowrap shadow">
+                          💫 Choáng {compStunLeft}s
+                        </span>
+                      )}
                       <DharmaNameplate
                         name={comp.label}
                         theme={comp.nameTheme}
@@ -2282,6 +3453,10 @@ export function TempleView({
                       hair={comp.hair}
                       haloTier={comp.haloTier}
                       seatBase="cushion"
+                      isWet={isCompWet}
+                      splashBurst={isCompSplash}
+                      isStunned={isCompStunned}
+                      isReconciled={Boolean(activePeaceSeal && sealRemainingSec > 0)}
                       className="w-full h-auto block"
                     />
                   </div>
@@ -2323,6 +3498,23 @@ export function TempleView({
                 const rankFx = remoteRankUpFx[occ.clientId];
                 const effectivePose =
                   companionsBowing && vis.pose === 'sit' && !vis.onCenserMat ? 'bowDeep' : vis.pose;
+                const isOccWet = (wetUntilByTarget[occ.clientId] || 0) > skillClockNow;
+                const isOccSplash = (splashBurstByTarget[occ.clientId] || 0) > skillClockNow;
+                const isOccStunned = (stunUntilByTarget[occ.clientId] || 0) > skillClockNow;
+                const isOccPulse = (chantPulseByTarget[occ.clientId] || 0) > skillClockNow;
+                const occStunLeft = isOccStunned
+                  ? Math.ceil(((stunUntilByTarget[occ.clientId] || 0) - skillClockNow) / 1000)
+                  : 0;
+                const occBubble = chantBubbleByCaster[occ.clientId];
+                const isOccSealed = Boolean(
+                  activePeaceSeal &&
+                    sealRemainingSec > 0 &&
+                    activePeaceSeal.casterClientId !== occ.clientId
+                );
+                const occShield = activeShieldByCaster[occ.clientId] || null;
+                const occShieldBurst = shieldBlockBurstByTarget[occ.clientId];
+                const isOccShieldBurst = Boolean(occShieldBurst && occShieldBurst.until > skillClockNow);
+                const occTargetMode = pendingCombatSkill !== null;
                 return (
                   <div
                     key={occ.clientId}
@@ -2331,11 +3523,25 @@ export function TempleView({
                       top: `${(vis.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
                       width: `${wPct}%`,
                       transform: 'translate(-50%, -100%)',
-                      zIndex: Math.round(vis.y * 10) + (vis.onCenserMat || vis.pose === 'walk' ? 2 : 0),
+                      zIndex:
+                        Math.round(vis.y * 10) +
+                        (vis.onCenserMat || vis.pose === 'walk' || vis.pose === 'bucketCarry' ? 2 : 0),
                     }}
                     className="pointer-events-none absolute group"
                   >
                     {rankFx && <RankUpLightAura theme={rankFx.theme} />}
+                    {isOccPulse && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-1/2 top-1/2 w-[140%] aspect-square rounded-full border-2 border-amber-300/85 temple-chant-ring"
+                      />
+                    )}
+                    {isOccShieldBurst && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-1/2 top-1/2 w-[135%] aspect-square rounded-full border-4 border-emerald-300/90 temple-shield-block"
+                      />
+                    )}
                     {vis.aura && (
                       <img
                         src={TEMPLE_ASSETS.fx.sparkle}
@@ -2345,8 +3551,42 @@ export function TempleView({
                         className="absolute -inset-3 w-[calc(100%+24px)] h-[calc(100%+24px)] object-contain opacity-85 animate-pulse"
                       />
                     )}
+                    {occTargetMode && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleExecuteCombatSkill(pendingCombatSkill, {
+                            clientId: occ.clientId,
+                            name: occ.displayName,
+                            x: vis.x,
+                            y: vis.y,
+                            isCompanion: false,
+                          })
+                        }
+                        title={`Chọn ${occ.displayName} làm mục tiêu`}
+                        className="pointer-events-auto group/tgt absolute left-1/2 top-1/2 w-[124%] h-[112%] -translate-x-1/2 -translate-y-1/2 z-30 rounded-full cursor-pointer focus:outline-none"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-1/2 top-1/2 w-full h-full rounded-full border-2 border-dashed border-amber-300 bg-amber-400/12 group-hover/tgt:bg-amber-400/28 temple-target-pulse"
+                        />
+                        <span className="absolute -bottom-3 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-bold whitespace-nowrap shadow">
+                          Chọn
+                        </span>
+                      </button>
+                    )}
+                    {occBubble && (
+                      <div
+                        key={occBubble.key}
+                        className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 z-30 w-44 rounded-lg border-2 border-amber-300 bg-[#FFF8E7] px-2.5 py-1.5 text-center text-[#5C1A0C] shadow-xl temple-chant-bubble"
+                      >
+                        <p className="text-[10px] font-bold leading-snug tracking-wide">
+                          {occBubble.text}
+                        </p>
+                      </div>
+                    )}
                     <div className="absolute -top-6 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-0.5 pointer-events-none">
-                      {rankFx && (
+                      {rankFx ? (
                         <span
                           style={{
                             borderColor: rankFx.theme.ring,
@@ -2356,7 +3596,19 @@ export function TempleView({
                         >
                           ✨ Thăng cấp: {rankFx.label}
                         </span>
-                      )}
+                      ) : isOccShieldBurst && occShieldBurst ? (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
+                          🛡️ Chặn -{occShieldBurst.blocked} CĐ
+                        </span>
+                      ) : isOccStunned ? (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-500/95 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
+                          💫 Choáng {occStunLeft}s
+                        </span>
+                      ) : occShield ? (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/95 border border-amber-200 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
+                          🛡️ Giáp {occShield.value} CĐ · {occShield.remainingSec}s
+                        </span>
+                      ) : null}
                       <DharmaNameplate name={occ.displayName} theme={occTheme} />
                     </div>
                     <div
@@ -2378,6 +3630,12 @@ export function TempleView({
                         seatBase={vis.onCenserMat ? 'none' : 'lotus'}
                         showHalo={vis.aura || Boolean(rankFx)}
                         showMarker={false}
+                        pourDir={vis.pourDir}
+                        isWet={isOccWet}
+                        splashBurst={isOccSplash}
+                        isStunned={isOccStunned}
+                        isReconciled={isOccSealed}
+                        hasShield={Boolean(occShield)}
                         className="w-full h-auto block drop-shadow-[0_6px_12px_rgba(0,0,0,0.5)]"
                       />
                     </div>
@@ -2401,79 +3659,132 @@ export function TempleView({
               )}
 
               {/* User's 2D Chibi Devotee Character (Y-sorted cleanly with all others, green triangle visible ONLY locally) */}
-              <div
-                style={{
-                  left: `${(devotee.x / TEMPLE_STAGE_WIDTH) * 100}%`,
-                  top: `${(devotee.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
-                  width: `${devoteeWidthPct}%`,
-                  transform: 'translate(-50%, -100%)',
-                  zIndex:
-                    Math.round(devotee.y * 10) +
-                    (devotee.onCenserMat || devotee.pose === 'walk' ? 2 : 1),
-                }}
-                className="pointer-events-none absolute"
-              >
-                {localRankUpFx && <RankUpLightAura theme={localRankUpFx.theme} />}
-                {devotee.aura && (
-                  <img
-                    src={TEMPLE_ASSETS.fx.sparkle}
-                    alt=""
-                    aria-hidden="true"
-                    referrerPolicy="no-referrer"
-                    className="absolute -inset-3 w-[calc(100%+24px)] h-[calc(100%+24px)] object-contain opacity-85 animate-pulse"
-                  />
-                )}
+              {(() => {
+                const isLocalSplash = (splashBurstByTarget[clientId] || 0) > skillClockNow;
+                const isLocalPulse = (chantPulseByTarget[clientId] || 0) > skillClockNow;
+                const localBubble = chantBubbleByCaster[clientId];
+                const localShieldBurst = shieldBlockBurstByTarget[clientId];
+                const isLocalShieldBurst = Boolean(
+                  localShieldBurst && localShieldBurst.until > skillClockNow
+                );
+                return (
+                  <div
+                    style={{
+                      left: `${(devotee.x / TEMPLE_STAGE_WIDTH) * 100}%`,
+                      top: `${(devotee.y / TEMPLE_STAGE_HEIGHT) * 100}%`,
+                      width: `${devoteeWidthPct}%`,
+                      transform: 'translate(-50%, -100%)',
+                      zIndex:
+                        Math.round(devotee.y * 10) +
+                        (devotee.onCenserMat ||
+                        devotee.pose === 'walk' ||
+                        devotee.pose === 'bucketCarry'
+                          ? 2
+                          : 1),
+                    }}
+                    className="pointer-events-none absolute"
+                  >
+                    {localRankUpFx && <RankUpLightAura theme={localRankUpFx.theme} />}
+                    {isLocalPulse && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-1/2 top-1/2 w-[140%] aspect-square rounded-full border-2 border-amber-300/85 temple-chant-ring"
+                      />
+                    )}
+                    {isLocalShieldBurst && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-1/2 top-1/2 w-[135%] aspect-square rounded-full border-4 border-emerald-300/90 temple-shield-block"
+                      />
+                    )}
+                    {devotee.aura && (
+                      <img
+                        src={TEMPLE_ASSETS.fx.sparkle}
+                        alt=""
+                        aria-hidden="true"
+                        referrerPolicy="no-referrer"
+                        className="absolute -inset-3 w-[calc(100%+24px)] h-[calc(100%+24px)] object-contain opacity-85 animate-pulse"
+                      />
+                    )}
+                    {localBubble && (
+                      <div
+                        key={localBubble.key}
+                        className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 z-30 w-44 rounded-lg border-2 border-amber-300 bg-[#FFF8E7] px-2.5 py-1.5 text-center text-[#5C1A0C] shadow-xl temple-chant-bubble"
+                      >
+                        <p className="text-[10px] font-bold leading-snug tracking-wide">
+                          {localBubble.text}
+                        </p>
+                      </div>
+                    )}
 
-                <div className="absolute -top-6 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-0.5 pointer-events-none">
-                  {localRankUpFx ? (
-                    <span
-                      style={{
-                        borderColor: localRankUpFx.theme.ring,
-                        color: localRankUpFx.theme.labelText,
-                      }}
-                      className="px-2 py-0.5 rounded bg-[#2B0A05]/95 border text-[9px] font-bold whitespace-nowrap shadow-lg"
+                    <div className="absolute -top-6 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-0.5 pointer-events-none">
+                      {localRankUpFx ? (
+                        <span
+                          style={{
+                            borderColor: localRankUpFx.theme.ring,
+                            color: localRankUpFx.theme.labelText,
+                          }}
+                          className="px-2 py-0.5 rounded bg-[#2B0A05]/95 border text-[9px] font-bold whitespace-nowrap shadow-lg"
+                        >
+                          ✨ Thăng cấp: {localRankUpFx.label}
+                        </span>
+                      ) : isLocalShieldBurst && localShieldBurst ? (
+                        <span className="px-2 py-0.5 rounded bg-emerald-400 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
+                          🛡️ Chặn -{localShieldBurst.blocked} CĐ
+                        </span>
+                      ) : isStunnedLocal ? (
+                        <span className="px-2 py-0.5 rounded bg-amber-500/95 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
+                          💫 Choáng {localStunRemainingSec}s
+                        </span>
+                      ) : localShield ? (
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/95 border border-amber-200 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
+                          🛡️ Giáp {localShield.value} CĐ · {localShield.remainingSec}s
+                        </span>
+                      ) : devotee.label ? (
+                        <span className="px-2 py-0.5 rounded bg-[#2B0A05]/90 border border-amber-400/70 text-[9px] font-semibold text-amber-200 whitespace-nowrap shadow">
+                          {devotee.label}
+                        </span>
+                      ) : null}
+                      <DharmaNameplate
+                        name={effectiveDharmaName}
+                        theme={displayedRank.nameTheme}
+                        rankLabel={displayedRank.label}
+                      />
+                    </div>
+
+                    <div
+                      style={
+                        localRankUpFx
+                          ? ({
+                              '--rank-glow-primary': localRankUpFx.theme.primary,
+                            } as React.CSSProperties)
+                          : undefined
+                      }
+                      className={localRankUpFx ? 'temple-rankup-morph' : undefined}
                     >
-                      ✨ Thăng cấp: {localRankUpFx.label}
-                    </span>
-                  ) : (
-                    devotee.label && (
-                      <span className="px-2 py-0.5 rounded bg-[#2B0A05]/90 border border-amber-400/70 text-[9px] font-semibold text-amber-200 whitespace-nowrap shadow">
-                        {devotee.label}
-                      </span>
-                    )
-                  )}
-                  <DharmaNameplate
-                    name={effectiveDharmaName}
-                    theme={displayedRank.nameTheme}
-                    rankLabel={displayedRank.label}
-                  />
-                </div>
-
-                <div
-                  style={
-                    localRankUpFx
-                      ? ({
-                          '--rank-glow-primary': localRankUpFx.theme.primary,
-                        } as React.CSSProperties)
-                      : undefined
-                  }
-                  className={localRankUpFx ? 'temple-rankup-morph' : undefined}
-                >
-                  <TempleChibiCharacter
-                    pose={devotee.pose}
-                    facing={devotee.facing}
-                    walkStep={devotee.walkStep}
-                    xamStep={devotee.xamStep}
-                    robe={displayedRank.robe}
-                    hair="monk"
-                    haloTier={displayedRank.haloTier}
-                    seatBase={devotee.onCenserMat ? 'none' : 'lotus'}
-                    showHalo={devotee.aura || Boolean(localRankUpFx)}
-                    showMarker
-                    className="w-full h-auto block drop-shadow-[0_6px_12px_rgba(0,0,0,0.55)]"
-                  />
-                </div>
-              </div>
+                      <TempleChibiCharacter
+                        pose={devotee.pose}
+                        facing={devotee.facing}
+                        walkStep={devotee.walkStep}
+                        xamStep={devotee.xamStep}
+                        robe={displayedRank.robe}
+                        hair="monk"
+                        haloTier={displayedRank.haloTier}
+                        seatBase={devotee.onCenserMat ? 'none' : 'lotus'}
+                        showHalo={devotee.aura || Boolean(localRankUpFx)}
+                        showMarker
+                        pourDir={devotee.pourDir}
+                        isWet={localWetRemainingSec > 0}
+                        splashBurst={isLocalSplash}
+                        isStunned={isStunnedLocal}
+                        isReconciled={isLockedByReconcile}
+                        hasShield={Boolean(localShield)}
+                        className="w-full h-auto block drop-shadow-[0_6px_12px_rgba(0,0,0,0.55)]"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* Flying Offered Lotus Blossoms */}
@@ -2566,6 +3877,47 @@ export function TempleView({
                 </p>
               </div>
             )}
+
+            {/* Hoà Giải Golden-Jade Sanctuary Wave Burst */}
+            {reconcileWaveActive && (
+              <div
+                key={reconcileWaveActive.key}
+                aria-hidden="true"
+                className="pointer-events-none absolute left-1/2 top-1/2 z-[19] w-[72%] aspect-square rounded-full border-4 border-amber-300/85 bg-[radial-gradient(circle,rgba(254,240,138,0.34)_0%,rgba(52,211,153,0.22)_46%,transparent_72%)] temple-reconcile-wave"
+              />
+            )}
+
+            {/* Active Hoà Giải Peace Seal Banner (or Post-Seal 10s Shield Banner) */}
+            {activePeaceSeal && sealRemainingSec > 0 ? (
+              <div className="pointer-events-none absolute inset-x-3 top-18 z-[20] flex justify-center">
+                <div className="px-3 py-1 rounded-md border border-emerald-300/70 bg-[#0B2219]/92 text-[11px] font-semibold text-emerald-100 shadow-lg flex items-center gap-1.5 backdrop-blur-xs">
+                  <ShieldBan className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                  <span>
+                    Hoà Giải · {activePeaceSeal.casterName} · Còn{' '}
+                    <strong className="font-mono text-amber-300 tabular-nums">
+                      {sealRemainingSec}s
+                    </strong>
+                    {activePeaceSeal.casterClientId === clientId ? ' (Miễn trừ bạn)' : ''}
+                  </span>
+                </div>
+              </div>
+            ) : primaryActiveShield ? (
+              <div className="pointer-events-none absolute inset-x-3 top-18 z-[20] flex justify-center">
+                <div className="px-3 py-1 rounded-md border border-amber-300/80 bg-[#0D261D]/92 text-[11px] font-semibold text-emerald-100 shadow-lg flex items-center gap-1.5 backdrop-blur-xs">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  <span>
+                    Giáp bảo hộ · {primaryActiveShield.casterName} ·{' '}
+                    <strong className="font-mono text-amber-300 tabular-nums">
+                      {primaryActiveShield.value} CĐ
+                    </strong>{' '}
+                    · Còn{' '}
+                    <strong className="font-mono text-amber-300 tabular-nums">
+                      {primaryActiveShield.remainingSec}s
+                    </strong>
+                  </span>
+                </div>
+              </div>
+            ) : null}
 
             {/* Bottom Stage Blessing Toast */}
             {toastText && (
@@ -2671,6 +4023,16 @@ export function TempleView({
               )}
             </div>
           </div>
+
+          {/* Compact Per-Server Temple Chat Box (open to signed-in & guests, max 12 latest messages) */}
+          <TempleChatBox
+            serverId={currentServerId}
+            serverName={currentServerInfo.name}
+            clientId={clientId}
+            dharmaName={effectiveDharmaName}
+            nameTheme={displayedRank.nameTheme}
+            syncTransportMode={syncTransportMode}
+          />
         </section>
 
         {/* RIGHT COLUMN: Controls, Prayer Form & Devotee Log */}
@@ -2773,13 +4135,62 @@ export function TempleView({
               </div>
             </div>
 
+            {/* Active Lock & Shield Alerts (Choáng / Hoà Giải / Giáp bảo hộ) */}
+            {(isStunnedLocal ||
+              isLockedByReconcile ||
+              localWetRemainingSec > 0 ||
+              Boolean(localShield)) && (
+              <div className="rounded-lg border border-amber-400/45 bg-[#2A1113]/90 px-3.5 py-2.5 space-y-1 text-xs">
+                {localShield && (
+                  <p className="text-emerald-200 font-semibold flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                    <span>
+                      Giáp bảo hộ Hoà Giải: chắn{' '}
+                      <strong className="font-mono text-amber-300 tabular-nums">
+                        {localShield.value} CĐ
+                      </strong>{' '}
+                      · Còn{' '}
+                      <strong className="font-mono tabular-nums">{localShield.remainingSec}s</strong>
+                    </span>
+                  </p>
+                )}
+                {isStunnedLocal && (
+                  <p className="text-amber-200 font-semibold flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                    <span>
+                      Đang bị choáng bởi chú Kim Cô · Còn{' '}
+                      <strong className="font-mono tabular-nums">{localStunRemainingSec}s</strong>
+                    </span>
+                  </p>
+                )}
+                {isLockedByReconcile && activePeaceSeal && (
+                  <p className="text-emerald-200 font-semibold flex items-center gap-1.5">
+                    <ShieldBan className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                    <span>
+                      {activePeaceSeal.casterName} đang Hoà Giải · Tạm khoá mọi chiêu &amp; nghi lễ còn{' '}
+                      <strong className="font-mono tabular-nums">{sealRemainingSec}s</strong>
+                    </span>
+                  </p>
+                )}
+                {localWetRemainingSec > 0 && (
+                  <p className="text-sky-200 flex items-center gap-1.5">
+                    <Droplets className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                    <span>
+                      Bạn đang ướt nước · Khô sau{' '}
+                      <strong className="font-mono tabular-nums">{localWetRemainingSec}s</strong>
+                    </span>
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Primary 4 Ritual Buttons */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
-                disabled={isBusy}
+                disabled={isBusy || Boolean(actionsBlockedReason)}
                 onClick={() => void handleBowBuddha()}
-                className="flex items-center gap-3 px-4 py-3 rounded-xl border border-amber-400/45 bg-[#2A100D]/80 hover:bg-[#3A1611] hover:border-amber-300 disabled:opacity-55 text-left transition-colors cursor-pointer"
+                className="flex items-center gap-3 px-4 py-3 rounded-xl border border-amber-400/45 bg-[#2A100D]/80 hover:bg-[#3A1611] hover:border-amber-300 disabled:opacity-50 disabled:cursor-not-allowed text-left transition-colors cursor-pointer"
               >
                 <img
                   src={TEMPLE_ASSETS.fx.bell}
@@ -2800,9 +4211,9 @@ export function TempleView({
 
               <button
                 type="button"
-                disabled={isBusy}
+                disabled={isBusy || Boolean(actionsBlockedReason)}
                 onClick={() => void handleOfferIncense()}
-                className="flex items-center gap-3 px-4 py-3 rounded-xl border border-amber-400/45 bg-[#2A100D]/80 hover:bg-[#3A1611] hover:border-amber-300 disabled:opacity-55 text-left transition-colors cursor-pointer"
+                className="flex items-center gap-3 px-4 py-3 rounded-xl border border-amber-400/45 bg-[#2A100D]/80 hover:bg-[#3A1611] hover:border-amber-300 disabled:opacity-50 disabled:cursor-not-allowed text-left transition-colors cursor-pointer"
               >
                 <img
                   src={TEMPLE_ASSETS.fx.incense}
@@ -2823,9 +4234,9 @@ export function TempleView({
 
               <button
                 type="button"
-                disabled={isBusy}
+                disabled={isBusy || Boolean(actionsBlockedReason)}
                 onClick={() => void handleOfferLotus()}
-                className="flex items-center gap-3 px-4 py-3 rounded-xl border border-amber-400/45 bg-[#2A100D]/80 hover:bg-[#3A1611] hover:border-amber-300 disabled:opacity-55 text-left transition-colors cursor-pointer"
+                className="flex items-center gap-3 px-4 py-3 rounded-xl border border-amber-400/45 bg-[#2A100D]/80 hover:bg-[#3A1611] hover:border-amber-300 disabled:opacity-50 disabled:cursor-not-allowed text-left transition-colors cursor-pointer"
               >
                 <img
                   src={TEMPLE_ASSETS.fx.lotus}
@@ -2846,12 +4257,12 @@ export function TempleView({
 
               <button
                 type="button"
-                disabled={isBusy || !canGrandCeremony}
+                disabled={isBusy || !canGrandCeremony || Boolean(actionsBlockedReason)}
                 onClick={() => void handleGrandCeremony()}
                 className={`flex items-center gap-3 px-4 py-3 rounded-xl border text-left transition-colors ${
-                  canGrandCeremony
+                  canGrandCeremony && !actionsBlockedReason
                     ? 'border-amber-300/60 bg-gradient-to-r from-[#5A120D] to-[#3B1707] hover:from-[#70160F] hover:to-[#4B1D09] disabled:opacity-55 cursor-pointer'
-                    : 'border-slate-700/80 bg-[#181016]/85 opacity-75 cursor-not-allowed'
+                    : 'border-slate-700/80 bg-[#181016]/85 opacity-60 cursor-not-allowed'
                 }`}
               >
                 <div className="relative shrink-0">
@@ -2885,8 +4296,9 @@ export function TempleView({
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
+                disabled={Boolean(actionsBlockedReason)}
                 onClick={handleTapMo}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 bg-[#0E1525] hover:border-amber-400/60 text-xs font-semibold text-slate-200 hover:text-amber-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 bg-[#0E1525] hover:border-amber-400/60 text-xs font-semibold text-slate-200 hover:text-amber-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <img
                   src={TEMPLE_ASSETS.fx.mo}
@@ -2900,8 +4312,9 @@ export function TempleView({
 
               <button
                 type="button"
+                disabled={Boolean(actionsBlockedReason)}
                 onClick={handlePlayChant}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 bg-[#0E1525] hover:border-amber-400/60 text-xs font-semibold text-slate-200 hover:text-amber-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 bg-[#0E1525] hover:border-amber-400/60 text-xs font-semibold text-slate-200 hover:text-amber-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <BookOpen className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                 <span>Nghe Thời Kinh</span>
@@ -2909,8 +4322,15 @@ export function TempleView({
 
               <button
                 type="button"
-                onClick={() => setIsFortuneOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-400/45 bg-[#2A100D]/80 hover:border-amber-300 text-xs font-semibold text-amber-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                disabled={Boolean(actionsBlockedReason)}
+                onClick={() => {
+                  if (actionsBlockedReason) {
+                    showToast(actionsBlockedReason);
+                    return;
+                  }
+                  setIsFortuneOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-amber-400/45 bg-[#2A100D]/80 hover:border-amber-300 text-xs font-semibold text-amber-200 whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <ScrollText className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                 <span>Xóc quẻ Kinh Dịch</span>
@@ -2943,6 +4363,124 @@ export function TempleView({
                 </button>
               </div>
             )}
+          </div>
+
+          {/* Card 1B: Kĩ năng đối kháng trong Chùa */}
+          <div className="rounded-xl border border-amber-400/35 bg-gradient-to-b from-[#170C12] to-[#0B111E] p-5 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3 pb-2.5 border-b border-amber-400/20">
+              <div>
+                <h2 className="font-heading text-base sm:text-lg font-bold text-slate-50 flex items-center gap-2">
+                  <Crosshair className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>Kĩ năng đối kháng trong Chùa</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Dùng điểm Công Đức để tương tác cùng đạo hữu trong {currentServerInfo.name}.
+                </p>
+              </div>
+              <span className="text-xs font-mono tabular-nums text-amber-300 font-bold shrink-0">
+                {progress.meritPoints.toLocaleString('vi-VN')} CĐ
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              {TEMPLE_COMBAT_SKILLS.map((skill) => {
+                const isSelected = pendingCombatSkill === skill.id;
+                const canAfford = progress.meritPoints >= skill.cost;
+                const blocked = Boolean(actionsBlockedReason) || isBusy || !canAfford;
+                const IconComp =
+                  skill.id === 'splash'
+                    ? Droplets
+                    : skill.id === 'chant'
+                      ? Sparkles
+                      : ShieldBan;
+                const iconTone =
+                  skill.id === 'splash'
+                    ? 'text-sky-300'
+                    : skill.id === 'chant'
+                      ? 'text-amber-300'
+                      : 'text-emerald-300';
+                const btnBorder = isSelected
+                  ? 'border-amber-300 bg-amber-500/20'
+                  : skill.id === 'splash'
+                    ? 'border-sky-400/35 bg-[#0E1A2A]/85 hover:border-sky-300/70'
+                    : skill.id === 'chant'
+                      ? 'border-amber-400/40 bg-[#26140D]/85 hover:border-amber-300/80'
+                      : 'border-emerald-400/35 bg-[#0C201B]/85 hover:border-emerald-300/70';
+
+                return (
+                  <div
+                    key={skill.id}
+                    className={`rounded-xl border p-3 transition-colors ${btnBorder}`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <button
+                        type="button"
+                        disabled={blocked}
+                        onClick={() => handleSelectCombatSkill(skill.id)}
+                        className="flex items-start gap-2.5 text-left flex-1 min-w-0 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
+                      >
+                        <span className="mt-0.5 w-8 h-8 rounded-lg bg-slate-950/65 border border-white/10 flex items-center justify-center shrink-0">
+                          <IconComp className={`w-4 h-4 ${iconTone}`} />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-slate-50">{skill.name}</span>
+                            <span className="text-[11px] font-mono font-semibold text-amber-300 tabular-nums">
+                              -{skill.cost} Công Đức
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-slate-300 leading-relaxed">
+                            {skill.shortHint}
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={blocked}
+                        onClick={() => handleSelectCombatSkill(skill.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                          isSelected
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-white/10 hover:bg-amber-400/25 text-amber-200 border border-amber-400/35'
+                        }`}
+                      >
+                        {isSelected ? 'Đang chọn' : skill.requiresTarget ? 'Chọn người' : 'Phát động'}
+                      </button>
+                    </div>
+
+                    {isSelected && (
+                      <div className="mt-3 pt-2.5 border-t border-amber-400/25 space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-amber-200 font-semibold">
+                            Chọn mục tiêu trực tiếp trong Chánh điện hoặc bấm tên bên dưới:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setPendingCombatSkill(null)}
+                            className="text-slate-400 hover:text-slate-200 underline cursor-pointer shrink-0"
+                          >
+                            Huỷ
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {skillTargetCandidates.map((cand) => (
+                            <button
+                              key={cand.clientId}
+                              type="button"
+                              onClick={() => void handleExecuteCombatSkill(skill.id, cand)}
+                              className="px-2.5 py-1 rounded-md border border-amber-400/45 bg-[#2A1310] hover:bg-amber-400 hover:text-slate-950 text-[11px] font-semibold text-amber-100 transition-colors cursor-pointer"
+                            >
+                              {cand.name}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {/* Card 2: Gửi lời cầu nguyện & Thả đèn hoa đăng / Treo Lì Xì Cây Mai */}

@@ -9,7 +9,11 @@ export type ChibiPose =
   | 'walk'
   | 'incensePrep'
   | 'incenseOffer'
-  | 'xam';
+  | 'xam'
+  | 'bucketCarry'
+  | 'bucketPour'
+  | 'chant'
+  | 'reconcile';
 
 export type ChibiRobeVariant =
   | 'khachVangLai'
@@ -54,6 +58,12 @@ interface TempleChibiCharacterProps {
   haloTier?: ChibiHaloTier;
   showHalo?: boolean;
   showMarker?: boolean;
+  pourDir?: 'left' | 'right';
+  isWet?: boolean;
+  splashBurst?: boolean;
+  isStunned?: boolean;
+  isReconciled?: boolean;
+  hasShield?: boolean;
   className?: string;
 }
 
@@ -415,6 +425,318 @@ function FortuneCylinderHeld2D({ tiltDeg }: { tiltDeg: number }) {
   );
 }
 
+function WaterBucketHeld2D({
+  pouring = false,
+  pourDir = 'right',
+}: {
+  pouring?: boolean;
+  pourDir?: 'left' | 'right';
+}) {
+  const isLeft = pourDir === 'left';
+  if (!pouring) {
+    const bx = isLeft ? 48 : 112;
+    return (
+      <g aria-hidden="true">
+        <path
+          d={`M${bx} 88 C${bx + 2} 72, ${bx + 20} 72, ${bx + 22} 88`}
+          fill="none"
+          stroke="#CBD5E1"
+          strokeWidth="2"
+        />
+        <path
+          d={`M${bx - 2} 88 L${bx + 24} 88 L${bx + 20} 116 L${bx + 2} 116 Z`}
+          fill="#92400E"
+          stroke="#451A03"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+        <line x1={bx} y1="95" x2={bx + 22} y2="95" stroke="#94A3B8" strokeWidth="2.2" />
+        <line x1={bx + 1} y1="108" x2={bx + 21} y2="108" stroke="#94A3B8" strokeWidth="2" />
+        <ellipse cx={bx + 11} cy="88" rx="12" ry="3.8" fill="#38BDF8" stroke="#0284C7" strokeWidth="1.2" />
+        <ellipse cx={bx + 9} cy="87.5" rx="5" ry="1.4" fill="#BAE6FD" />
+      </g>
+    );
+  }
+
+  // Pouring tilted bucket with arcing cyan water stream aimed towards target side
+  const pivotX = isLeft ? 56 : 124;
+  const rotDeg = isLeft ? -62 : 62;
+  const streamDir = isLeft ? -1 : 1;
+  return (
+    <g aria-hidden="true">
+      <g transform={`translate(${pivotX}, 78) rotate(${rotDeg})`}>
+        <path d="M-11 -6 C-8 -20, 8 -20, 11 -6" fill="none" stroke="#CBD5E1" strokeWidth="2" />
+        <path
+          d="M-13 -6 L13 -6 L10 22 L-10 22 Z"
+          fill="#B45309"
+          stroke="#451A03"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+        <line x1="-12" y1="2" x2="12" y2="2" stroke="#94A3B8" strokeWidth="2" />
+        <line x1="-11" y1="14" x2="11" y2="14" stroke="#94A3B8" strokeWidth="2" />
+        <ellipse cx="0" cy="-6" rx="12.5" ry="4" fill="#38BDF8" stroke="#0284C7" strokeWidth="1.2" />
+      </g>
+      <path
+        d={`M${pivotX + streamDir * 12} 72 Q${pivotX + streamDir * 36} 64, ${pivotX + streamDir * 52} 84`}
+        fill="none"
+        stroke="#38BDF8"
+        strokeWidth="6"
+        strokeLinecap="round"
+        strokeOpacity="0.88"
+      />
+      <path
+        d={`M${pivotX + streamDir * 14} 71 Q${pivotX + streamDir * 34} 60, ${pivotX + streamDir * 48} 76`}
+        fill="none"
+        stroke="#E0F2FE"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <circle cx={pivotX + streamDir * 44} cy="72" r="3" fill="#7DD3FC" />
+      <circle cx={pivotX + streamDir * 54} cy="80" r="3.4" fill="#38BDF8" />
+      <circle cx={pivotX + streamDir * 49} cy="90" r="2.5" fill="#BAE6FD" />
+    </g>
+  );
+}
+
+function WaterSplashBurst2D({ headCy }: { headCy: number }) {
+  return (
+    <g className="temple-water-splash" aria-hidden="true">
+      <path
+        d={`M56 ${headCy - 18} Q72 ${headCy - 46} 90 ${headCy - 28} Q108 ${headCy - 46} 124 ${headCy - 18}`}
+        fill="none"
+        stroke="#38BDF8"
+        strokeWidth="4.2"
+        strokeLinecap="round"
+      />
+      <path
+        d={`M64 ${headCy - 24} Q78 ${headCy - 42} 90 ${headCy - 30} Q102 ${headCy - 42} 116 ${headCy - 24}`}
+        fill="none"
+        stroke="#E0F2FE"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <circle cx="52" cy={headCy - 14} r="4.2" fill="#38BDF8" />
+      <circle cx="66" cy={headCy - 38} r="3.5" fill="#BAE6FD" />
+      <circle cx="90" cy={headCy - 44} r="4.5" fill="#7DD3FC" />
+      <circle cx="114" cy={headCy - 38} r="3.5" fill="#BAE6FD" />
+      <circle cx="128" cy={headCy - 14} r="4.2" fill="#38BDF8" />
+      <path
+        d={`M60 ${headCy - 6} C54 ${headCy + 10}, 58 ${headCy + 24}, 54 ${headCy + 34}`}
+        fill="none"
+        stroke="#7DD3FC"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <path
+        d={`M120 ${headCy - 6} C126 ${headCy + 10}, 122 ${headCy + 24}, 126 ${headCy + 34}`}
+        fill="none"
+        stroke="#7DD3FC"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+    </g>
+  );
+}
+
+function WetStatusOverlay2D({ headCy, isSeated }: { headCy: number; isSeated: boolean }) {
+  const groundY = isSeated ? 174 : 181;
+  return (
+    <g aria-hidden="true">
+      <ellipse
+        cx="90"
+        cy={groundY}
+        rx="42"
+        ry="7"
+        fill="#38BDF8"
+        fillOpacity="0.24"
+        stroke="#7DD3FC"
+        strokeOpacity="0.55"
+        strokeWidth="1.2"
+      />
+      {/* Wet glistening streaks on crown & shoulders */}
+      <path
+        d={`M72 ${headCy - 18} C68 ${headCy - 8}, 67 ${headCy + 4}, 69 ${headCy + 12}`}
+        fill="none"
+        stroke="#BAE6FD"
+        strokeOpacity="0.72"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <path
+        d={`M108 ${headCy - 16} C112 ${headCy - 6}, 113 ${headCy + 4}, 111 ${headCy + 13}`}
+        fill="none"
+        stroke="#7DD3FC"
+        strokeOpacity="0.72"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+      {/* Dripping animated water droplets */}
+      <g className="temple-drip-a">
+        <path
+          d={`M64 ${headCy + 12} C61 ${headCy + 18}, 61 ${headCy + 23}, 64 ${headCy + 24} C67 ${headCy + 23}, 67 ${headCy + 18}, 64 ${headCy + 12} Z`}
+          fill="#38BDF8"
+          stroke="#E0F2FE"
+          strokeWidth="0.8"
+        />
+      </g>
+      <g className="temple-drip-b">
+        <path
+          d={`M117 ${headCy + 16} C114 ${headCy + 22}, 114 ${headCy + 27}, 117 ${headCy + 28} C120 ${headCy + 27}, 120 ${headCy + 22}, 117 ${headCy + 16} Z`}
+          fill="#7DD3FC"
+          stroke="#E0F2FE"
+          strokeWidth="0.8"
+        />
+      </g>
+      <g className="temple-drip-c">
+        <path
+          d={`M90 ${headCy + 34} C87 ${headCy + 40}, 87 ${headCy + 45}, 90 ${headCy + 46} C93 ${headCy + 45}, 93 ${headCy + 40}, 90 ${headCy + 34} Z`}
+          fill="#38BDF8"
+          stroke="#BAE6FD"
+          strokeWidth="0.8"
+        />
+      </g>
+    </g>
+  );
+}
+
+function KimCoHeadband2D({ cx, cy }: { cx: number; cy: number }) {
+  return (
+    <g aria-hidden="true">
+      {/* Golden tightening circlet (Kim Cô) around forehead/crown */}
+      <path
+        d={`M${cx - 29} ${cy - 7} Q${cx} ${cy - 18} ${cx + 29} ${cy - 7}`}
+        fill="none"
+        stroke="#F59E0B"
+        strokeWidth="4.2"
+        strokeLinecap="round"
+      />
+      <path
+        d={`M${cx - 28} ${cy - 8} Q${cx} ${cy - 18} ${cx + 28} ${cy - 8}`}
+        fill="none"
+        stroke="#FEF08A"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+      {/* Twin curled filigree clasps at crown */}
+      <circle cx={cx - 6} cy={cy - 14} r="3.4" fill="none" stroke="#FDE047" strokeWidth="1.8" />
+      <circle cx={cx + 6} cy={cy - 14} r="3.4" fill="none" stroke="#FDE047" strokeWidth="1.8" />
+      <circle cx={cx} cy={cy - 13} r="2.2" fill="#EF4444" stroke="#FEF08A" strokeWidth="1" />
+    </g>
+  );
+}
+
+function StunDizzyStars2D({ cx, cy }: { cx: number; cy: number }) {
+  const starY = cy - 42;
+  return (
+    <g className="temple-stun-orbit" aria-hidden="true">
+      <ellipse
+        cx={cx}
+        cy={starY}
+        rx="32"
+        ry="7"
+        fill="none"
+        stroke="#FDE047"
+        strokeOpacity="0.72"
+        strokeWidth="1.6"
+        strokeDasharray="6 4"
+      />
+      <path
+        d={`M${cx - 28} ${starY - 5} L${cx - 26} ${starY - 1} L${cx - 22} ${starY + 1} L${cx - 26} ${starY + 3} L${cx - 28} ${starY + 7} L${cx - 30} ${starY + 3} L${cx - 34} ${starY + 1} L${cx - 30} ${starY - 1} Z`}
+        fill="#FEF08A"
+        stroke="#B45309"
+        strokeWidth="0.9"
+      />
+      <path
+        d={`M${cx} ${starY - 11} L${cx + 2} ${starY - 6} L${cx + 7} ${starY - 4} L${cx + 2} ${starY - 2} L${cx} ${starY + 3} L${cx - 2} ${starY - 2} L${cx - 7} ${starY - 4} L${cx - 2} ${starY - 6} Z`}
+        fill="#FACC15"
+        stroke="#B45309"
+        strokeWidth="0.9"
+      />
+      <path
+        d={`M${cx + 28} ${starY - 5} L${cx + 30} ${starY - 1} L${cx + 34} ${starY + 1} L${cx + 30} ${starY + 3} L${cx + 28} ${starY + 7} L${cx + 26} ${starY + 3} L${cx + 22} ${starY + 1} L${cx + 26} ${starY - 1} Z`}
+        fill="#FEF08A"
+        stroke="#B45309"
+        strokeWidth="0.9"
+      />
+    </g>
+  );
+}
+
+function ReconcileSealAura2D({ cx, cy }: { cx: number; cy: number }) {
+  return (
+    <g aria-hidden="true">
+      <circle
+        cx={cx}
+        cy={cy + 38}
+        r="46"
+        fill="#FDE047"
+        fillOpacity="0.09"
+        stroke="#FCD34D"
+        strokeOpacity="0.55"
+        strokeWidth="1.5"
+        strokeDasharray="5 5"
+      />
+    </g>
+  );
+}
+
+function ProtectiveShieldDome2D({ cx, cy }: { cx: number; cy: number }) {
+  return (
+    <g className="temple-shield-pulse" aria-hidden="true">
+      <ellipse
+        cx={cx}
+        cy={cy + 40}
+        rx="58"
+        ry="74"
+        fill="#34D399"
+        fillOpacity="0.14"
+        stroke="#6EE7B7"
+        strokeWidth="2.8"
+        strokeOpacity="0.92"
+      />
+      <ellipse
+        cx={cx}
+        cy={cy + 40}
+        rx="53"
+        ry="69"
+        fill="none"
+        stroke="#FDE047"
+        strokeWidth="1.5"
+        strokeOpacity="0.82"
+        strokeDasharray="8 6"
+      />
+      {/* Highlight crest shield arc */}
+      <path
+        d={`M${cx - 26} ${cy - 22} Q${cx} ${cy - 34} ${cx + 26} ${cy - 22}`}
+        fill="none"
+        stroke="#ECFDF5"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeOpacity="0.8"
+      />
+      {/* Small golden shield emblem at front base */}
+      <path
+        d={`M${cx} ${cy + 94} L${cx + 10} ${cy + 98} V${cy + 107} C${cx + 10} ${cy + 114}, ${cx + 5} ${cy + 118}, ${cx} ${cy + 121} C${cx - 5} ${cy + 118}, ${cx - 10} ${cy + 114}, ${cx - 10} ${cy + 107} V${cy + 98} Z`}
+        fill="#10B981"
+        stroke="#FEF08A"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <text
+        x={cx}
+        y={cy + 111}
+        textAnchor="middle"
+        fill="#FEF9C3"
+        fontSize="10"
+        fontWeight="700"
+      >
+        5
+      </text>
+    </g>
+  );
+}
+
 function RankHeadHalo2D({
   cx,
   cy,
@@ -545,6 +867,12 @@ export function TempleChibiCharacter({
   haloTier = 'none',
   showHalo = false,
   showMarker = false,
+  pourDir = 'right',
+  isWet = false,
+  splashBurst = false,
+  isStunned = false,
+  isReconciled = false,
+  hasShield = false,
   className = '',
 }: TempleChibiCharacterProps) {
   const palette = ROBE_PALETTES[robe] || ROBE_PALETTES.khachVangLai;
@@ -558,10 +886,22 @@ export function TempleChibiCharacter({
   const resolvedSeatBase: ChibiSeatBase = seatBase ?? 'lotus';
 
   const stepMod = walkStep % 4;
-  const leftFootDy = pose === 'walk' ? (stepMod === 1 ? -6 : stepMod === 3 ? 2 : 0) : 0;
-  const rightFootDy = pose === 'walk' ? (stepMod === 3 ? -6 : stepMod === 1 ? 2 : 0) : 0;
-  const walkBobY = pose === 'walk' ? (stepMod % 2 === 1 ? -3 : 0) : 0;
-  const walkTilt = pose === 'walk' ? (stepMod === 1 ? -2.2 : stepMod === 3 ? 2.2 : 0) : 0;
+  const leftFootDy =
+    pose === 'walk' || pose === 'bucketCarry' ? (stepMod === 1 ? -6 : stepMod === 3 ? 2 : 0) : 0;
+  const rightFootDy =
+    pose === 'walk' || pose === 'bucketCarry' ? (stepMod === 3 ? -6 : stepMod === 1 ? 2 : 0) : 0;
+  const walkBobY =
+    pose === 'walk' || pose === 'bucketCarry' ? (stepMod % 2 === 1 ? -3 : 0) : 0;
+  const walkTilt =
+    pose === 'walk' || pose === 'bucketCarry'
+      ? stepMod === 1
+        ? -2.2
+        : stepMod === 3
+          ? 2.2
+          : 0
+      : pose === 'chant'
+        ? Math.sin(xamStep * 0.7) * 1.8
+        : 0;
 
   const bowHeadOffsetY =
     pose === 'bowRaise'
@@ -599,6 +939,8 @@ export function TempleChibiCharacter({
           activeAura={showHalo}
         />
       )}
+
+      {isReconciled && <ReconcileSealAura2D cx={headCx} cy={headCy} />}
 
       {/* Green Local Player Identification Inverted Triangle Marker (visible only on local client) */}
       {showMarker && (
@@ -672,11 +1014,83 @@ export function TempleChibiCharacter({
       <g
         transform={`translate(0, ${walkBobY + bowBodyShiftY}) rotate(${walkTilt} 90 140)`}
       >
-        {pose === 'bowRaise' && (
+        {isStunned && pose !== 'bowDeep' && (
+          <g stroke="#334155" strokeWidth="1.5" strokeLinejoin="round">
+            <path d="M62 104 C46 92, 48 68, 60 62 L69 68 C61 76, 61 92, 68 106 Z" fill={palette.main} />
+            <path d="M118 104 C134 92, 132 68, 120 62 L111 68 C119 76, 119 92, 112 106 Z" fill={palette.main} />
+            <circle cx="59" cy="64" r="5" fill="#E8B89A" />
+            <circle cx="121" cy="64" r="5" fill="#E8B89A" />
+          </g>
+        )}
+
+        {!isStunned && pose === 'bowRaise' && (
           <g stroke="#334155" strokeWidth="1.5" strokeLinejoin="round">
             <path d="M62 104 C50 86, 56 64, 72 56 L82 64 C72 74, 68 92, 72 108 Z" fill={palette.main} />
             <path d="M118 104 C130 86, 124 64, 108 56 L98 64 C108 74, 112 92, 108 108 Z" fill={palette.main} />
             <circle cx="90" cy="54" r="6" fill="#E8B89A" />
+          </g>
+        )}
+
+        {!isStunned && (pose === 'chant' || pose === 'reconcile') && (
+          <g stroke="#334155" strokeWidth="1.5" strokeLinejoin="round">
+            <path
+              d={
+                pose === 'reconcile'
+                  ? 'M62 102 C46 84, 52 58, 72 52 L80 62 C68 70, 66 88, 70 105 Z'
+                  : 'M62 104 C52 94, 56 76, 74 74 L80 84 C70 86, 68 98, 70 108 Z'
+              }
+              fill={palette.main}
+            />
+            <path
+              d={
+                pose === 'reconcile'
+                  ? 'M118 102 C134 84, 128 58, 108 52 L100 62 C112 70, 114 88, 110 105 Z'
+                  : 'M118 104 C128 94, 124 76, 106 74 L100 84 C110 86, 112 98, 110 108 Z'
+              }
+              fill={palette.main}
+            />
+            <circle cx="90" cy={pose === 'reconcile' ? 50 : 75} r="5.5" fill="#E8B89A" />
+            {pose === 'reconcile' && (
+              <circle
+                cx="90"
+                cy="42"
+                r="10"
+                fill="#FDE047"
+                fillOpacity="0.35"
+                stroke="#FDE047"
+                strokeWidth="1.4"
+              />
+            )}
+          </g>
+        )}
+
+        {!isStunned && (pose === 'bucketCarry' || pose === 'bucketPour') && (
+          <g stroke="#334155" strokeWidth="1.5" strokeLinejoin="round">
+            {pourDir === 'left' ? (
+              <>
+                <path
+                  d={
+                    pose === 'bucketPour'
+                      ? 'M62 100 C46 86, 44 68, 56 64 L64 72 C56 78, 58 92, 68 104 Z'
+                      : 'M62 104 C50 96, 48 84, 56 80 L64 86 C60 92, 62 98, 68 108 Z'
+                  }
+                  fill={palette.main}
+                />
+                <circle cx={pose === 'bucketPour' ? 56 : 56} cy={pose === 'bucketPour' ? 66 : 82} r="4.8" fill="#E8B89A" />
+              </>
+            ) : (
+              <>
+                <path
+                  d={
+                    pose === 'bucketPour'
+                      ? 'M118 100 C134 86, 136 68, 124 64 L116 72 C124 78, 122 92, 112 104 Z'
+                      : 'M118 104 C130 96, 132 84, 124 80 L116 86 C120 92, 118 98, 112 108 Z'
+                  }
+                  fill={palette.main}
+                />
+                <circle cx={124} cy={pose === 'bucketPour' ? 66 : 82} r="4.8" fill="#E8B89A" />
+              </>
+            )}
           </g>
         )}
 
@@ -802,10 +1216,13 @@ export function TempleChibiCharacter({
         )}
 
         {pose === 'xam' && <FortuneCylinderHeld2D tiltDeg={xamTilt} />}
+        {(pose === 'bucketCarry' || pose === 'bucketPour') && (
+          <WaterBucketHeld2D pouring={pose === 'bucketPour'} pourDir={pourDir} />
+        )}
       </g>
 
-      {/* HEAD GROUP */}
-      <g>
+      {/* HEAD GROUP (Wobbles when stunned by Kim Cô curse!) */}
+      <g className={isStunned ? 'temple-stun-wobble' : undefined}>
         <circle cx={headCx - headRadius} cy={headCy + 2} r="5.5" fill="#E3AE8E" stroke="#5C3A28" strokeWidth="1.3" />
         <circle cx={headCx + headRadius} cy={headCy + 2} r="5.5" fill="#E3AE8E" stroke="#5C3A28" strokeWidth="1.3" />
 
@@ -843,7 +1260,9 @@ export function TempleChibiCharacter({
           />
         )}
 
-        {facing === 'down' && hair === 'monk' && (
+        {isStunned && <KimCoHeadband2D cx={headCx} cy={headCy} />}
+
+        {facing === 'down' && hair === 'monk' && !isStunned && (
           <g>
             <path
               d={`M${headCx - 14} ${headCy + 2} Q${headCx - 9} ${headCy - 2} ${headCx - 4} ${headCy + 2}`}
@@ -870,7 +1289,40 @@ export function TempleChibiCharacter({
             />
           </g>
         )}
+
+        {facing === 'down' && isStunned && (
+          <g>
+            <path
+              d={`M${headCx - 15} ${headCy - 1} L${headCx - 6} ${headCy + 3} L${headCx - 15} ${headCy + 7}`}
+              stroke="#4A2C1D"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+            <path
+              d={`M${headCx + 15} ${headCy - 1} L${headCx + 6} ${headCy + 3} L${headCx + 15} ${headCy + 7}`}
+              stroke="#4A2C1D"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+            <path
+              d={`M${headCx - 6} ${headCy + 12} Q${headCx - 2} ${headCy + 9} ${headCx} ${headCy + 12} Q${headCx + 2} ${headCy + 15} ${headCx + 6} ${headCy + 12}`}
+              stroke="#7C2D12"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              fill="none"
+            />
+          </g>
+        )}
       </g>
+
+      {isStunned && <StunDizzyStars2D cx={headCx} cy={headCy} />}
+      {isWet && <WetStatusOverlay2D headCy={headCy} isSeated={isSeated} />}
+      {splashBurst && <WaterSplashBurst2D headCy={headCy} />}
+      {hasShield && <ProtectiveShieldDome2D cx={headCx} cy={headCy} />}
     </svg>
   );
 }

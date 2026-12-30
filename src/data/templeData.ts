@@ -407,6 +407,63 @@ export const WISH_PRESETS = [
   'Cầu công việc học hành suôn sẻ, gặp nhiều quý nhân phù trợ',
 ] as const;
 
+export type TempleCombatSkillId = 'splash' | 'chant' | 'reconcile';
+
+export interface TempleCombatSkillDefinition {
+  id: TempleCombatSkillId;
+  name: string;
+  cost: number;
+  requiresTarget: boolean;
+  durationMs: number;
+  shortHint: string;
+  badgeText: string;
+}
+
+export const TEMPLE_SPLASH_PENALTY = 5;
+export const TEMPLE_CHANT_PENALTY = 10;
+export const TEMPLE_RECONCILE_SHIELD_VALUE = 5;
+export const TEMPLE_RECONCILE_SHIELD_MS = 10_000;
+
+export const TEMPLE_COMBAT_SKILLS: TempleCombatSkillDefinition[] = [
+  {
+    id: 'splash',
+    name: 'Tạt nước',
+    cost: 20,
+    requiresTarget: true,
+    durationMs: 12_000,
+    shortHint:
+      'Đứng dậy cầm xô nước bước tới trước mặt người bị chọn, tạt thẳng lên đầu làm ướt 12 giây và trừ 5 Công Đức của người đó.',
+    badgeText: '-20 CĐ · Mục tiêu -5 CĐ',
+  },
+  {
+    id: 'chant',
+    name: 'Niệm chú',
+    cost: 30,
+    requiresTarget: true,
+    durationMs: 10_000,
+    shortHint:
+      'Đứng dậy niệm đoạn chú tiếng Phạn hiện trên đầu, khiến người bị chọn choáng 10 giây và mất 10 Công Đức.',
+    badgeText: '-30 CĐ · Choáng 10s · -10 CĐ',
+  },
+  {
+    id: 'reconcile',
+    name: 'Hoà Giải',
+    cost: 50,
+    requiresTarget: false,
+    durationMs: 30_000,
+    shortHint:
+      'Trong 30 giây, toàn bộ người trong server (trừ bạn) không thể dùng kĩ năng hay nghi lễ. Khi kết thúc, bạn nhận giáp bảo hộ 5 Công Đức trong 10 giây.',
+    badgeText: '-50 CĐ · Khoá 30s · Giáp 5 CĐ (10s)',
+  },
+];
+
+export const TEMPLE_SANSKRIT_CHANTS: string[] = [
+  'ॐ मणिपद्मे हूँ · तद्यथा ॐ गते गते पारगते पारसंगते बोधि स्वाहा',
+  'नमो रत्नत्रयाय · ॐ आः वज्र गुरु पद्म सिद्धि हूँ',
+  'ॐ मुनि मुनि महामुनि शाक्यमुनये स्वाहा · फट्',
+];
+
+
 export interface TempleWishRecord {
   id: string;
   author: string;
