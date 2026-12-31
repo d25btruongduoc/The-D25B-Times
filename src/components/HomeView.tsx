@@ -18,14 +18,23 @@ import {
 } from './SpringTetDecor';
 import { MAI_TREE_BRANCH_SLOTS } from '../data/templeData';
 import type { PreferredScheduleClass } from '../services/memberService';
-import {
-  fetchMaiTreePrayers,
-  loadLocalMaiTreePrayers,
-  MAI_TREE_UPDATED_EVENT,
-  subscribeMaiTreePrayers,
-  type MaiPrayerEnvelope,
-} from '../services/templeSyncService';
+import type { MaiPrayerEnvelope } from '../services/templeSyncService';
 import { HomeMaiTreeArt, HomePagodaArt } from './HomeTempleArtwork';
+
+const MAI_TREE_UPDATED_EVENT = 'd25b-mai-tree-updated';
+const MAI_PRAYERS_STORAGE_KEY = 'd25b_mai_tree_prayers_v1';
+
+function readLocalMaiTreePrayers(): MaiPrayerEnvelope[] {
+  try {
+    const raw = localStorage.getItem(MAI_PRAYERS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.slice(0, 24);
+  } catch {
+    return [];
+  }
+}
 
 const TodayScheduleCard = lazy(() =>
   import('./TodayScheduleCard').then((m) => ({ default: m.TodayScheduleCard }))
@@ -69,35 +78,44 @@ export function HomeView({
   ).length;
 
   const [maiPrayers, setMaiPrayers] = useState<MaiPrayerEnvelope[]>(() =>
-    loadLocalMaiTreePrayers()
+    readLocalMaiTreePrayers()
   );
   const [selectedEnvelope, setSelectedEnvelope] = useState<MaiPrayerEnvelope | null>(null);
 
   useEffect(() => {
-    let active = true;
-    const syncPrayers = async () => {
-      const list = await fetchMaiTreePrayers();
-      if (active) setMaiPrayers(list);
-    };
-    void syncPrayers();
-
-    const unsubscribeRemote = subscribeMaiTreePrayers((list) => {
-      if (active) setMaiPrayers(list);
-    });
-
     const onUpdated = () => {
-      setMaiPrayers(loadLocalMaiTreePrayers());
+      setMaiPrayers(readLocalMaiTreePrayers());
     };
     window.addEventListener(MAI_TREE_UPDATED_EVENT, onUpdated);
     window.addEventListener('storage', onUpdated);
-
     return () => {
-      active = false;
-      unsubscribeRemote();
       window.removeEventListener(MAI_TREE_UPDATED_EVENT, onUpdated);
       window.removeEventListener('storage', onUpdated);
     };
   }, []);
+
+  useEffect(() => {
+    if (priorityStage < 2) return;
+    let active = true;
+    let unsubscribeRemote: (() => void) | null = null;
+
+    void import('../services/templeSyncService').then(
+      ({ fetchMaiTreePrayers, subscribeMaiTreePrayers }) => {
+        if (!active) return;
+        void fetchMaiTreePrayers().then((list) => {
+          if (active) setMaiPrayers(list);
+        });
+        unsubscribeRemote = subscribeMaiTreePrayers((list) => {
+          if (active) setMaiPrayers(list);
+        });
+      }
+    );
+
+    return () => {
+      active = false;
+      unsubscribeRemote?.();
+    };
+  }, [priorityStage]);
 
   const visibleEnvelopes = maiPrayers.slice(0, MAI_TREE_BRANCH_SLOTS.length);
 

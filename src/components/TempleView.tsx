@@ -392,6 +392,8 @@ export function TempleView({
   >({});
 
   const [companionsBowing, setCompanionsBowing] = useState(false);
+  const [remoteCeremonyActive, setRemoteCeremonyActive] = useState(false);
+  const [ceremonyAutoBowPose, setCeremonyAutoBowPose] = useState<ChibiPose>('sit');
   const [haloActive, setHaloActive] = useState(false);
   const [raysActive, setRaysActive] = useState(false);
   const [pillarActive, setPillarActive] = useState(false);
@@ -421,6 +423,7 @@ export function TempleView({
     y: initialSeat.y,
   });
   const remoteVisualPosRef = useRef<Record<string, { x: number; y: number }>>({});
+  const remoteCeremonyTokensRef = useRef<Map<string, number>>(new Map());
   const remotePrevStateRef = useRef<
     Record<
       string,
@@ -818,8 +821,9 @@ export function TempleView({
         return;
       }
 
-      const hbMs = mode === 'firestore' ? 20_000 : 4500;
+      const hbMs = mode === 'firestore' ? 20_000 : 10_000;
       heartbeatTimer = window.setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
         void syncPresence();
       }, hbMs);
     })();
@@ -1271,6 +1275,8 @@ export function TempleView({
       setCurrentSeatId(nextSeat.id);
       currentSeatIdRef.current = nextSeat.id;
       devoteePosRef.current = { x: nextSeat.x, y: nextSeat.y };
+      remoteCeremonyTokensRef.current.clear();
+      setRemoteCeremonyActive(false);
       setReconcileWaveActive(null);
       setDevotee({
         x: nextSeat.x,
@@ -2487,22 +2493,45 @@ export function TempleView({
         else unsubFirestore = fn;
       });
     } else if (syncTransportMode === 'server') {
+      let backoffMs = 5000;
+      let stopped = false;
+      const scheduleNext = (delayMs: number) => {
+        if (stopped || !active || !mountedRef.current) return;
+        pollTimer = window.setTimeout(() => {
+          void poll();
+        }, delayMs);
+      };
       const poll = async () => {
+        if (stopped || !active || !mountedRef.current) return;
+        if (typeof document !== 'undefined' && document.hidden) {
+          scheduleNext(8000);
+          return;
+        }
         const res = await fetchTempleSkillState();
-        if (!active || !mountedRef.current || !res) return;
+        if (stopped || !active || !mountedRef.current) return;
+        if (!res) {
+          backoffMs = Math.min(20_000, backoffMs * 2);
+          scheduleNext(backoffMs);
+          return;
+        }
+        backoffMs = 5000;
         ingestEvents(res.events);
         ingestSeals(res.seals);
+        scheduleNext(backoffMs);
       };
       void poll();
-      pollTimer = window.setInterval(() => {
-        void poll();
-      }, 1500);
+      return () => {
+        stopped = true;
+        active = false;
+        unsubFirestore?.();
+        if (pollTimer !== null) window.clearTimeout(pollTimer);
+      };
     }
 
     return () => {
       active = false;
       unsubFirestore?.();
-      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
     };
   }, [syncTransportMode]);
 
@@ -2757,12 +2786,14 @@ export function TempleView({
       if (!activeIds.has(prevId)) {
         remotePrevStateRef.current[prevId].token += 1;
         remotePrevStateRef.current[prevId].rankToken += 1;
+        remoteCeremonyTokensRef.current.delete(prevId);
         delete remotePrevStateRef.current[prevId];
         delete remoteVisualPosRef.current[prevId];
         staleIds.push(prevId);
       }
     }
     if (staleIds.length > 0) {
+      setRemoteCeremonyActive(remoteCeremonyTokensRef.current.size > 0);
       setRemoteVisuals((prev) => {
         const next = { ...prev };
         let changed = false;
@@ -2926,7 +2957,8 @@ export function TempleView({
     const runRemoteRitual = (
       cid: string,
       seatId: string,
-      action: TemplePresenceAction
+      action: TemplePresenceAction,
+      displayName?: string
     ) => {
       const entry = remotePrevStateRef.current[cid];
       if (!entry) return;
@@ -2934,8 +2966,13 @@ export function TempleView({
       const token = entry.token;
       const homeSeat = getSeatById(seatId);
 
+      // Cancel any previous ceremony light FX owned by this caster if they switch action
+      if (action !== 'ceremony' && remoteCeremonyTokensRef.current.delete(cid)) {
+        setRemoteCeremonyActive(remoteCeremonyTokensRef.current.size > 0);
+      }
+
       void (async () => {
-        if (action === 'bow' || action === 'ceremony') {
+        if (action === 'bow') {
           await walkRemote(cid, token, TEMPLE_POINTS.bow.x, TEMPLE_POINTS.bow.y, 'up', 7);
           if (isCancelled(cid, token)) return;
           patchRemote(cid, (curr) => ({
@@ -2950,6 +2987,42 @@ export function TempleView({
           const latestSeat = getSeatById(remotePrevStateRef.current[cid]?.seatId || homeSeat.id);
           await walkRemote(cid, token, latestSeat.x, latestSeat.y, 'down', 7);
           if (!isCancelled(cid, token)) settleRemoteAtSeat(cid, latestSeat.id);
+          return;
+        }
+
+        if (action === 'ceremony') {
+          // Shared Đại Lễ Cầu An light FX for everyone in the same server — NO bell sound for viewers
+          remoteCeremonyTokensRef.current.set(cid, token);
+          setRemoteCeremonyActive(true);
+          burstSmoke(12);
+          launchLotuses(7, TEMPLE_POINTS.bow.x, TEMPLE_POINTS.bow.y - 110);
+          launchPetals(28);
+          if (displayName) {
+            showToast(`✨ ${displayName} đang phát động Đại Lễ Cầu An · Mọi người cùng lạy tại chỗ`, 4200);
+          }
+          try {
+            await walkRemote(cid, token, TEMPLE_POINTS.bow.x, TEMPLE_POINTS.bow.y, 'up', 7);
+            if (isCancelled(cid, token)) return;
+            patchRemote(cid, (curr) => ({
+              ...curr,
+              pose: 'sit',
+              facing: 'up',
+              aura: true,
+              onCenserMat: true,
+            }));
+            await performRemoteBow(cid, token, 3, true);
+            if (isCancelled(cid, token)) return;
+            const latestSeat = getSeatById(remotePrevStateRef.current[cid]?.seatId || homeSeat.id);
+            await walkRemote(cid, token, latestSeat.x, latestSeat.y, 'down', 7);
+            if (!isCancelled(cid, token)) settleRemoteAtSeat(cid, latestSeat.id);
+          } finally {
+            if (remoteCeremonyTokensRef.current.get(cid) === token) {
+              remoteCeremonyTokensRef.current.delete(cid);
+              if (mountedRef.current) {
+                setRemoteCeremonyActive(remoteCeremonyTokensRef.current.size > 0);
+              }
+            }
+          }
           return;
         }
 
@@ -3092,7 +3165,7 @@ export function TempleView({
         };
         settleRemoteAtSeat(cid, nextSeatId);
         if (nextAction !== 'sit') {
-          runRemoteRitual(cid, nextSeatId, nextAction);
+          runRemoteRitual(cid, nextSeatId, nextAction, occ.displayName);
         }
         continue;
       }
@@ -3126,7 +3199,7 @@ export function TempleView({
       prevEntry.action = nextAction;
 
       if (actionChanged && nextAction !== 'sit') {
-        runRemoteRitual(cid, nextSeatId, nextAction);
+        runRemoteRitual(cid, nextSeatId, nextAction, occ.displayName);
       } else if (seatChanged && nextAction === 'sit') {
         runRemoteSeatWalk(cid, nextSeatId);
       } else if (actionChanged && nextAction === 'sit') {
@@ -3137,7 +3210,35 @@ export function TempleView({
         // For walk/censer rituals ('bow', 'incense', 'lotus', 'ceremony'), let the active walk-back complete naturally
       }
     }
-  }, [otherOccupants, registerTimeout, sleep]);
+  }, [otherOccupants, registerTimeout, sleep, burstSmoke, launchLotuses, launchPetals, showToast]);
+
+  // Smooth synchronized in-place bowing cycle for non-casters during Đại Lễ Cầu An
+  useEffect(() => {
+    if (!companionsBowing && !remoteCeremonyActive) {
+      setCeremonyAutoBowPose('sit');
+      return;
+    }
+    let cancelled = false;
+    const steps: Array<{ pose: ChibiPose; duration: number }> = [
+      { pose: 'bowRaise', duration: 190 },
+      { pose: 'bowMid', duration: 180 },
+      { pose: 'bowDeep', duration: 360 },
+      { pose: 'bowMid', duration: 190 },
+      { pose: 'sit', duration: 240 },
+    ];
+    void (async () => {
+      let idx = 0;
+      while (!cancelled && mountedRef.current) {
+        const step = steps[idx % steps.length];
+        setCeremonyAutoBowPose(step.pose);
+        idx += 1;
+        await sleep(step.duration);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [companionsBowing, remoteCeremonyActive, sleep]);
 
   const currentServerInfo = useMemo(() => getServerById(currentServerId), [currentServerId]);
   const currentServerOccupantCount = Math.max(1, sameServerOccupants.length);
@@ -3249,8 +3350,8 @@ export function TempleView({
               </div>
             </div>
 
-            {/* Grand Ceremony Sunrays & Halo around Buddha Focus */}
-            {raysActive && (
+            {/* Grand Ceremony Sunrays & Halo around Buddha Focus (shared visually across same server) */}
+            {(raysActive || remoteCeremonyActive) && (
               <img
                 src={TEMPLE_ASSETS.fx.rays}
                 alt=""
@@ -3265,7 +3366,7 @@ export function TempleView({
               />
             )}
 
-            {haloActive && (
+            {(haloActive || remoteCeremonyActive) && (
               <img
                 src={TEMPLE_ASSETS.fx.halo}
                 alt=""
@@ -3448,7 +3549,11 @@ export function TempleView({
                       />
                     </div>
                     <TempleChibiCharacter
-                      pose={companionsBowing ? 'bowDeep' : 'sit'}
+                      pose={
+                        (companionsBowing || remoteCeremonyActive) && !isCompStunned
+                          ? ceremonyAutoBowPose
+                          : 'sit'
+                      }
                       robe={comp.robe}
                       hair={comp.hair}
                       haloTier={comp.haloTier}
@@ -3496,11 +3601,16 @@ export function TempleView({
                     ? occ.nameTheme
                     : 'default';
                 const rankFx = remoteRankUpFx[occ.clientId];
-                const effectivePose =
-                  companionsBowing && vis.pose === 'sit' && !vis.onCenserMat ? 'bowDeep' : vis.pose;
                 const isOccWet = (wetUntilByTarget[occ.clientId] || 0) > skillClockNow;
                 const isOccSplash = (splashBurstByTarget[occ.clientId] || 0) > skillClockNow;
                 const isOccStunned = (stunUntilByTarget[occ.clientId] || 0) > skillClockNow;
+                const effectivePose =
+                  (companionsBowing || remoteCeremonyActive) &&
+                  vis.pose === 'sit' &&
+                  !vis.onCenserMat &&
+                  !isOccStunned
+                    ? ceremonyAutoBowPose
+                    : vis.pose;
                 const isOccPulse = (chantPulseByTarget[occ.clientId] || 0) > skillClockNow;
                 const occStunLeft = isOccStunned
                   ? Math.ceil(((stunUntilByTarget[occ.clientId] || 0) - skillClockNow) / 1000)
@@ -3539,7 +3649,7 @@ export function TempleView({
                     {isOccShieldBurst && (
                       <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute left-1/2 top-1/2 w-[135%] aspect-square rounded-full border-4 border-emerald-300/90 temple-shield-block"
+                        className="pointer-events-none absolute left-1/2 top-1/2 w-[135%] aspect-square rounded-full border-4 border-yellow-300/95 temple-shield-block"
                       />
                     )}
                     {vis.aura && (
@@ -3597,7 +3707,7 @@ export function TempleView({
                           ✨ Thăng cấp: {rankFx.label}
                         </span>
                       ) : isOccShieldBurst && occShieldBurst ? (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-400 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
+                        <span className="px-1.5 py-0.5 rounded bg-yellow-400 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
                           🛡️ Chặn -{occShieldBurst.blocked} CĐ
                         </span>
                       ) : isOccStunned ? (
@@ -3605,7 +3715,7 @@ export function TempleView({
                           💫 Choáng {occStunLeft}s
                         </span>
                       ) : occShield ? (
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/95 border border-amber-200 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
+                        <span className="px-1.5 py-0.5 rounded bg-yellow-400/95 border border-yellow-100 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
                           🛡️ Giáp {occShield.value} CĐ · {occShield.remainingSec}s
                         </span>
                       ) : null}
@@ -3667,6 +3777,13 @@ export function TempleView({
                 const isLocalShieldBurst = Boolean(
                   localShieldBurst && localShieldBurst.until > skillClockNow
                 );
+                const isLocalAutoBowing =
+                  remoteCeremonyActive &&
+                  !isBusy &&
+                  !isStunnedLocal &&
+                  !devotee.onCenserMat &&
+                  devotee.pose === 'sit';
+                const localDisplayPose = isLocalAutoBowing ? ceremonyAutoBowPose : devotee.pose;
                 return (
                   <div
                     style={{
@@ -3694,7 +3811,7 @@ export function TempleView({
                     {isLocalShieldBurst && (
                       <div
                         aria-hidden="true"
-                        className="pointer-events-none absolute left-1/2 top-1/2 w-[135%] aspect-square rounded-full border-4 border-emerald-300/90 temple-shield-block"
+                        className="pointer-events-none absolute left-1/2 top-1/2 w-[135%] aspect-square rounded-full border-4 border-yellow-300/95 temple-shield-block"
                       />
                     )}
                     {devotee.aura && (
@@ -3729,7 +3846,7 @@ export function TempleView({
                           ✨ Thăng cấp: {localRankUpFx.label}
                         </span>
                       ) : isLocalShieldBurst && localShieldBurst ? (
-                        <span className="px-2 py-0.5 rounded bg-emerald-400 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
+                        <span className="px-2 py-0.5 rounded bg-yellow-400 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
                           🛡️ Chặn -{localShieldBurst.blocked} CĐ
                         </span>
                       ) : isStunnedLocal ? (
@@ -3737,7 +3854,7 @@ export function TempleView({
                           💫 Choáng {localStunRemainingSec}s
                         </span>
                       ) : localShield ? (
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/95 border border-amber-200 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
+                        <span className="px-2 py-0.5 rounded bg-yellow-400/95 border border-yellow-100 text-slate-950 text-[9px] font-bold whitespace-nowrap shadow">
                           🛡️ Giáp {localShield.value} CĐ · {localShield.remainingSec}s
                         </span>
                       ) : devotee.label ? (
@@ -3763,7 +3880,7 @@ export function TempleView({
                       className={localRankUpFx ? 'temple-rankup-morph' : undefined}
                     >
                       <TempleChibiCharacter
-                        pose={devotee.pose}
+                        pose={localDisplayPose}
                         facing={devotee.facing}
                         walkStep={devotee.walkStep}
                         xamStep={devotee.xamStep}
@@ -3903,15 +4020,15 @@ export function TempleView({
               </div>
             ) : primaryActiveShield ? (
               <div className="pointer-events-none absolute inset-x-3 top-18 z-[20] flex justify-center">
-                <div className="px-3 py-1 rounded-md border border-amber-300/80 bg-[#0D261D]/92 text-[11px] font-semibold text-emerald-100 shadow-lg flex items-center gap-1.5 backdrop-blur-xs">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                <div className="px-3 py-1 rounded-md border border-yellow-300/85 bg-[#2A2007]/92 text-[11px] font-semibold text-yellow-100 shadow-lg flex items-center gap-1.5 backdrop-blur-xs">
+                  <ShieldCheck className="w-3.5 h-3.5 text-yellow-300 shrink-0" />
                   <span>
                     Giáp bảo hộ · {primaryActiveShield.casterName} ·{' '}
-                    <strong className="font-mono text-amber-300 tabular-nums">
+                    <strong className="font-mono text-yellow-300 tabular-nums">
                       {primaryActiveShield.value} CĐ
                     </strong>{' '}
                     · Còn{' '}
-                    <strong className="font-mono text-amber-300 tabular-nums">
+                    <strong className="font-mono text-yellow-300 tabular-nums">
                       {primaryActiveShield.remainingSec}s
                     </strong>
                   </span>
@@ -4142,11 +4259,11 @@ export function TempleView({
               Boolean(localShield)) && (
               <div className="rounded-lg border border-amber-400/45 bg-[#2A1113]/90 px-3.5 py-2.5 space-y-1 text-xs">
                 {localShield && (
-                  <p className="text-emerald-200 font-semibold flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                  <p className="text-yellow-200 font-semibold flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-yellow-300 shrink-0" />
                     <span>
                       Giáp bảo hộ Hoà Giải: chắn{' '}
-                      <strong className="font-mono text-amber-300 tabular-nums">
+                      <strong className="font-mono text-yellow-300 tabular-nums">
                         {localShield.value} CĐ
                       </strong>{' '}
                       · Còn{' '}

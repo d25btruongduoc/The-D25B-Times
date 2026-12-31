@@ -25,7 +25,6 @@ export type {
   ScheduleCohortCode,
   ScheduleEventKind,
 } from './hk2ScheduleData';
-import { HK2_SCHEDULE_EVENTS } from './hk2ScheduleEventsData';
 
 export type HandbookTab = 'campus' | 'exam' | 'bhyt' | 'drl' | 'admin';
 
@@ -542,11 +541,7 @@ export const CONTACTS = {
   studentPortal: 'https://sv.ump.edu.vn',
 };
 
-const HOASINH_FINAL_DATE =
-  HK2_SCHEDULE_EVENTS.filter((ev) => ev.subject.trim().toLowerCase() === 'hóa sinh')
-    .map((ev) => ev.date)
-    .sort()
-    .at(-1) || '2027-04-02';
+const HOASINH_FINAL_DATE = '2027-04-02';
 
 const HOASINH_ONLINE_EXPIRES_AT = `${HOASINH_FINAL_DATE}T23:59:59+07:00`;
 

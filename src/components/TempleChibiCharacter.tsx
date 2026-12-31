@@ -689,11 +689,11 @@ function ProtectiveShieldDome2D({ cx, cy }: { cx: number; cy: number }) {
         cy={cy + 40}
         rx="58"
         ry="74"
-        fill="#34D399"
-        fillOpacity="0.14"
-        stroke="#6EE7B7"
+        fill="#FACC15"
+        fillOpacity="0.16"
+        stroke="#FDE047"
         strokeWidth="2.8"
-        strokeOpacity="0.92"
+        strokeOpacity="0.95"
       />
       <ellipse
         cx={cx}
@@ -701,24 +701,24 @@ function ProtectiveShieldDome2D({ cx, cy }: { cx: number; cy: number }) {
         rx="53"
         ry="69"
         fill="none"
-        stroke="#FDE047"
+        stroke="#FEF08A"
         strokeWidth="1.5"
-        strokeOpacity="0.82"
+        strokeOpacity="0.88"
         strokeDasharray="8 6"
       />
       {/* Highlight crest shield arc */}
       <path
         d={`M${cx - 26} ${cy - 22} Q${cx} ${cy - 34} ${cx + 26} ${cy - 22}`}
         fill="none"
-        stroke="#ECFDF5"
+        stroke="#FEF9C3"
         strokeWidth="2.2"
         strokeLinecap="round"
-        strokeOpacity="0.8"
+        strokeOpacity="0.9"
       />
       {/* Small golden shield emblem at front base */}
       <path
         d={`M${cx} ${cy + 94} L${cx + 10} ${cy + 98} V${cy + 107} C${cx + 10} ${cy + 114}, ${cx + 5} ${cy + 118}, ${cx} ${cy + 121} C${cx - 5} ${cy + 118}, ${cx - 10} ${cy + 114}, ${cx - 10} ${cy + 107} V${cy + 98} Z`}
-        fill="#10B981"
+        fill="#CA8A04"
         stroke="#FEF08A"
         strokeWidth="1.8"
         strokeLinejoin="round"

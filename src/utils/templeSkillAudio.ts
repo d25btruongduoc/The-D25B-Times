@@ -96,7 +96,7 @@ export function playTempleSkillSfx(kind: TempleSkillSoundKind, enabled: boolean)
     }
 
     if (kind === 'shieldBlock') {
-      // Crisp emerald-gold shield parry chime
+      // Crisp golden shield parry chime
       const parryFreqs = [880, 1318.5, 1760];
       parryFreqs.forEach((f, idx) => {
         const osc = ctx.createOscillator();

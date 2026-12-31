@@ -142,20 +142,27 @@ export default function App() {
     };
     setFavicon('icon', '/favicon.ico', 'image/x-icon');
     setFavicon('shortcut icon', '/favicon.ico', 'image/x-icon');
+  }, []);
 
+  useEffect(() => {
+    if (priorityStage < 3) return;
     const preloaded: HTMLImageElement[] = [];
-    PRIORITY_UPLOADED_IMAGES.forEach((rawPath) => {
-      const img = new Image();
-      img.decoding = 'async';
-      (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'high';
-      img.src = resolveAssetUrl(rawPath);
-      preloaded.push(img);
+    const timers: number[] = [];
+    PRIORITY_UPLOADED_IMAGES.forEach((rawPath, idx) => {
+      const t = window.setTimeout(() => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = resolveAssetUrl(rawPath);
+        preloaded.push(img);
+      }, idx * 250);
+      timers.push(t);
     });
 
     return () => {
+      timers.forEach((t) => window.clearTimeout(t));
       preloaded.length = 0;
     };
-  }, []);
+  }, [priorityStage]);
 
   useEffect(() => {
     try {

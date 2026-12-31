@@ -676,6 +676,10 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', TRUST_PROXY_HOPS);
   app.use(express.json({ limit: '64kb' }));
+  app.use('/assets', (_req: Request, res: Response, next) => {
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    next();
+  });
 
   const sweepTimer = setInterval(() => {
     limits.sweep();
@@ -2192,8 +2196,13 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
-    const disableHmr = process.env.DISABLE_HMR === 'true';
+  const distDir = path.resolve(__dirname, 'dist');
+  const distIndexPath = path.join(distDir, 'index.html');
+  const disableHmr = process.env.DISABLE_HMR === 'true';
+  const useStaticDist =
+    process.env.NODE_ENV === 'production' || (disableHmr && fs.existsSync(distIndexPath));
+
+  if (!useStaticDist) {
     if (disableHmr) {
       app.get('/@vite/client', (_req: Request, res: Response) => {
         res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
@@ -2254,10 +2263,26 @@ export class ErrorOverlay extends HTMLElement {}
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (
+            filePath.includes(`${path.sep}assets${path.sep}`) &&
+            /\.(js|css)$/.test(filePath)
+          ) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+          }
+        },
+      })
+    );
     app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(distIndexPath);
     });
   }
 

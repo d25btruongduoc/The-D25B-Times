@@ -98,22 +98,44 @@ export function TempleChatBox({
         else unsubFirestore = fn;
       });
     } else if (syncTransportMode === 'server') {
+      let backoffMs = 6000;
+      let stopped = false;
+      const scheduleNext = (delayMs: number) => {
+        if (stopped || !active || !mountedRef.current) return;
+        pollTimer = window.setTimeout(() => {
+          void pull();
+        }, delayMs);
+      };
       const pull = async () => {
-        const res = await fetchTempleServerChat(serverId);
-        if (active && mountedRef.current && res) {
-          setMessages(res.slice(-TEMPLE_CHAT_MAX_MESSAGES));
+        if (stopped || !active || !mountedRef.current) return;
+        if (typeof document !== 'undefined' && document.hidden) {
+          scheduleNext(10_000);
+          return;
         }
+        const res = await fetchTempleServerChat(serverId);
+        if (stopped || !active || !mountedRef.current) return;
+        if (!res) {
+          backoffMs = Math.min(24_000, backoffMs * 2);
+          scheduleNext(backoffMs);
+          return;
+        }
+        backoffMs = 6000;
+        setMessages(res.slice(-TEMPLE_CHAT_MAX_MESSAGES));
+        scheduleNext(backoffMs);
       };
       void pull();
-      pollTimer = window.setInterval(() => {
-        void pull();
-      }, 2500);
+      return () => {
+        stopped = true;
+        active = false;
+        unsubFirestore?.();
+        if (pollTimer !== null) window.clearTimeout(pollTimer);
+      };
     }
 
     return () => {
       active = false;
       unsubFirestore?.();
-      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
     };
   }, [serverId, syncTransportMode]);
 
