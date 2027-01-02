@@ -194,6 +194,9 @@ const ReportQrGrid = lazy(() =>
 const KstExamNoticeSection = lazy(() =>
   import('./KstExamNoticeSection').then((m) => ({ default: m.KstExamNoticeSection }))
 );
+const Hpt2CourseSection = lazy(() =>
+  import('./Hpt2CourseSection').then((m) => ({ default: m.Hpt2CourseSection }))
+);
 const DriveSlidesShelf = lazy(() =>
   import('./DriveSlidesShelf').then((m) => ({ default: m.DriveSlidesShelf }))
 );
@@ -1450,7 +1453,12 @@ export function StudyView({
 
   const firstPreviewableUrl = useMemo(() => {
     if (!activeCourse) return null;
-    if (activeCourse.specialTool === 'tacn-ebook-reader') return null;
+    if (
+      activeCourse.specialTool === 'tacn-ebook-reader' ||
+      activeCourse.specialTool === 'hpt2-slides'
+    ) {
+      return null;
+    }
     const hideShelfPdfs = activeCourse.specialTool !== 'gpsl-book-reader';
     return (
       activeCourse.links.find(
@@ -1764,6 +1772,12 @@ export function StudyView({
             </Suspense>
           )}
 
+          {activeCourse.specialTool === 'hpt2-slides' && (
+            <Suspense fallback={<div className="h-40 rounded-xl bg-[#0B1120] border border-slate-800" />}>
+              <Hpt2CourseSection onOpenReader={openReaderByIdOrConfig} />
+            </Suspense>
+          )}
+
           {/* Highlighted In-Page Launcher for PDF Report Builder (TT Hóa Phân Tích 1 & 2) */}
           {(activeCourse.specialTool === 'ptkn-pdf-builder' ||
             activeCourse.specialTool === 'hpt1-filename') && (() => {
@@ -1832,6 +1846,7 @@ export function StudyView({
                 : [];
             const hasSideBookCover = activeCourse.specialTool === 'gpsl-book-reader';
             const hasTacnEbooks = activeCourse.specialTool === 'tacn-ebook-reader';
+            const hasHpt2Slides = activeCourse.specialTool === 'hpt2-slides';
             const coursePdfLinks = activeCourse.links.filter(isPdfResource);
             const regularLinks =
               reportSubmissionLinks.length > 0
@@ -1847,6 +1862,10 @@ export function StudyView({
                     : coursePdfLinks.length > 0
                       ? activeCourse.links.filter((l) => !coursePdfLinks.includes(l))
                       : activeCourse.links;
+
+            if (hasHpt2Slides && regularLinks.length === 0) {
+              return null;
+            }
 
             return (
               <div className="space-y-6">
@@ -2330,8 +2349,9 @@ export function StudyView({
           })()}
 
           {/* Scannable Structured Grid: Highlights + Chapters */}
-          {(activeCourse.highlights.length > 0 ||
-            (activeCourse.chapters && activeCourse.chapters.length > 0)) && (
+          {activeCourse.specialTool !== 'hpt2-slides' &&
+            (activeCourse.highlights.length > 0 ||
+              (activeCourse.chapters && activeCourse.chapters.length > 0)) && (
             <div
               className={`grid grid-cols-1 ${
                 activeCourse.highlights.length > 0 &&
@@ -2432,7 +2452,9 @@ export function StudyView({
           )}
 
           {/* Faculty Contacts if present */}
-          {activeCourse.facultyContact && activeCourse.facultyContact.length > 0 && (
+          {activeCourse.specialTool !== 'hpt2-slides' &&
+            activeCourse.facultyContact &&
+            activeCourse.facultyContact.length > 0 && (
             <div className="bg-[#0B1120] border border-slate-800 rounded-xl p-4 sm:p-5">
               <h3 className="text-xs uppercase tracking-widest text-slate-400 font-semibold mb-3">
                 Liên hệ Bộ môn &amp; Phụ trách

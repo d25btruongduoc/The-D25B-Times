@@ -77,7 +77,8 @@ export interface CourseItem {
     | 'tthcm-rubric'
     | 'kst-exam-notice'
     | 'gpsl-book-reader'
-    | 'tacn-ebook-reader';
+    | 'tacn-ebook-reader'
+    | 'hpt2-slides';
   largePreview?: boolean;
   links: ResourceLink[];
 }
@@ -1584,6 +1585,111 @@ export const COURSES: CourseItem[] = [
   },
 
   // NĂM 2 - HK2
+  {
+    id: 'hpt2-lt',
+    name: 'Hoá Phân Tích 2 (HPT2)',
+    shortCode: 'HPT2',
+    year: 'year2',
+    semester: 'Năm 2 · Học kỳ 2',
+    semesterKey: 'y2-hk2',
+    category: 'Chuyên ngành Dược',
+    summary:
+      'Học phần lý thuyết Hóa phân tích 2 (Mã HP: 51052024 · 2 TC: 30 tiết LT / 70 tiết tự học): Đề cương chi tiết học phần kèm 14 bộ slide bài giảng chia thành 5 phần (Phương pháp chuẩn độ, Quang phổ, Phương pháp tách chiết, Sắc ký, Điện di).',
+    highlights: [
+      'Mã học phần: 51052024 · 2 tín chỉ (2 lý thuyết + 0 thực hành · 30 tiết LT / 70 tiết tự học)',
+      'Đánh giá: Kiểm tra giữa kỳ trắc nghiệm tình huống (30%, CLO1) · Thi cuối kỳ trắc nghiệm tình huống (35%, CLO2) · Thi cuối kỳ viết tình huống (35%, CLO2)',
+      'Điều kiện dự thi cuối kỳ lý thuyết: Tham dự ít nhất 80% giờ học lý thuyết',
+      'Giáo trình chính: Vĩnh Định, Võ Thị Bạch Huệ và cộng sự. Hoá phân tích. Tập 2. NXB Y học; 2025',
+    ],
+    chapters: [
+      '1. PHƯƠNG PHÁP CHUẨN ĐỘ — Điện thế, Volt-Ampe',
+      '2. QUANG PHỔ — Đại cương quang phổ, UV-Vis, Hồng ngoại (IR), Huỳnh quang (FS), Nguyên tử (AES / ICP / AAS / AFS)',
+      '3. PHƯƠNG PHÁP TÁCH CHIẾT — Các phương pháp tách, Các phương pháp chiết (LLE, LSE, SPE)',
+      '4. SẮC KÝ — Đại cương sắc ký, SKLM (TLC), SKK (GC), HPLC',
+      '5. ĐIỆN DI — Điện di mao quản (CE)',
+    ],
+    facultyContact: [
+      'GS.TS. Nguyễn Đức Tuấn · Trường Dược / Bộ môn Phân tích – Kiểm nghiệm · 41 Đinh Tiên Hoàng, P. Sài Gòn, TP.HCM · SĐT: 0913799068 · Email: ductuan@ump.edu.vn',
+    ],
+    specialTool: 'hpt2-slides',
+    links: [
+      {
+        label: 'Đề cương chi tiết học phần Hóa phân tích 2 (PDF)',
+        url: '/assets/aistudio/De_cuong_HPT2_b5840391.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '1. Phương pháp chuẩn độ – Phương pháp Điện Thế (PDF)',
+        url: '/assets/aistudio/PP__IE__N_THE___d900bce0.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '1. Phương pháp chuẩn độ – Phương pháp Volt-Ampe (PDF)',
+        url: '/assets/aistudio/PP_VOLT_AMPE_091cff0a.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '2. Quang phổ – Đại cương về Quang phổ (PDF)',
+        url: '/assets/aistudio/_A_I_CU_O_NG_QUANG_PHO___6bb1e86c.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '2. Quang phổ – Quang phổ UV-Vis (PDF)',
+        url: '/assets/aistudio/QUANG_PHO___UV_VIS_4edcff3e.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '2. Quang phổ – Quang phổ Hồng ngoại (IR) (PDF)',
+        url: '/assets/aistudio/QUANG_PHO___HO__NG_NGOA_I_f89a9d7c.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '2. Quang phổ – Quang phổ Huỳnh quang (FS) (PDF)',
+        url: '/assets/aistudio/QUANG_PHO___HUY_NH_QUANG_6157da03.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '2. Quang phổ – Quang phổ Nguyên tử (AES/ICP/AAS/AFS) (PDF)',
+        url: '/assets/aistudio/QUANG_PHO___NGUYE_N_TU___c06a98b8.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '3. Phương pháp tách chiết – Các phương pháp tách (PDF)',
+        url: '/assets/aistudio/PHU_O_NG_PHA_P_TA_CH__1__7a32f407.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '3. Phương pháp tách chiết – Các phương pháp chiết (PDF)',
+        url: '/assets/aistudio/PHU_O_NG_PHA_P_CHIE__T_53a00b8b.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '4. Sắc ký – Đại cương về Sắc ký (PDF)',
+        url: '/assets/aistudio/_A_I_CU_O_NG_SA__C_KY__e165894f.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '4. Sắc ký – Sắc ký lớp mỏng (SKLM / TLC) (PDF)',
+        url: '/assets/aistudio/SA__C_KY__LO__P_MO_NG_796f61e6.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '4. Sắc ký – Sắc ký khí (SKK / GC) (PDF)',
+        url: '/assets/aistudio/SA__C_KY__KHI__7399a8a8.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '4. Sắc ký – Sắc ký lỏng hiệu năng cao (HPLC) (PDF)',
+        url: '/assets/aistudio/HPLC_3a328a25.pdf',
+        kind: 'pdf',
+      },
+      {
+        label: '5. Điện di – Điện di mao quản (CE) (PDF)',
+        url: '/assets/aistudio/_IE__N_DI_MAO_QUA_N_e74a3382.pdf',
+        kind: 'pdf',
+      },
+    ],
+  },
   {
     id: 'hpt2',
     name: 'Thực Hành - Hoá Phân Tích 2 (THHPT2)',
